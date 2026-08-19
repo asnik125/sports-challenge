@@ -52,7 +52,7 @@ function ResultsInner(){
         <td><strong>{away?.name||game.awayTeamId}</strong> @ <strong>{home?.name||game.homeTeamId}</strong></td><td>{formatLocalKickoff(game.startTime.toMillis())}</td>
         <td><input className="input score-input" type="number" min={0} step={1} disabled={historical} value={scores[game.id]?.away??""} onChange={e=>setScores(c=>({...c,[game.id]:{away:e.target.value,home:c[game.id]?.home??""}}))}/></td>
         <td><input className="input score-input" type="number" min={0} step={1} disabled={historical} value={scores[game.id]?.home??""} onChange={e=>setScores(c=>({...c,[game.id]:{away:c[game.id]?.away??"",home:e.target.value}}))}/></td>
-        <td>{game.status!=="final"?<span className="badge">Not final</span>:winner===null?<span className="badge">TIE</span>:<span className="badge success">{teamMap[winner]?.abbreviation||"Winner"}</span>}</td>
+        <td>{game.status!=="final"?<span className="badge">Not final</span>:winner===null?<span className="badge">TIE</span>:<span className="badge success">{(winner ? teamMap[winner]?.abbreviation : undefined) || "Winner"}</span>}</td>
         <td>{historical?<span className="badge">Historical result</span>:<button className="btn" onClick={()=>setFinal(game)}>{game.status==="final"?"Update Final":"Set Final"}</button>}</td>
       </tr>;})}
     </tbody></table>{!games.length&&<p className="muted">No games in this week.</p>}</div>
