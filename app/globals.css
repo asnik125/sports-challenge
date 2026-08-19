@@ -257,3 +257,277 @@ details.card > summary::-webkit-details-marker { display:none; }
     min-width: 700px;
   }
 }
+
+/* v0.6.2 player administration */
+.player-actions { flex-wrap: wrap; gap: 7px; }
+
+/* v0.7.0 scoring rules */
+.game-intro {
+  margin: 0 0 18px;
+  padding: 12px 14px;
+  border: 1px solid #e1e6eb;
+  border-radius: 12px;
+  line-height: 1.45;
+}
+.game-intro strong { display:block; margin-bottom:4px; }
+.scoring-rules summary { cursor:pointer; }
+.scoring-rules-body { margin-top:12px; }
+.scoring-rules-body p { margin:7px 0; }
+
+/* v0.7.0 Rules */
+.rules-page { max-width: 920px; margin: 0 auto; }
+.rules-hero h1 { margin-bottom: 8px; }
+.rules-list { margin: 0; padding-left: 22px; display: grid; gap: 8px; }
+.rules-definition-grid,
+.rules-score-grid,
+.rules-example-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+}
+.rules-definition-grid > div,
+.rules-score-grid > div,
+.rules-example-grid > div {
+  border: 1px solid #e1e6eb;
+  border-radius: 10px;
+  padding: 12px;
+  display: grid;
+  gap: 4px;
+}
+.rules-definition-grid span,
+.rules-score-grid span,
+.rules-example-grid span { color: #667085; }
+.rules-points { font-weight: 700; color: inherit !important; }
+.formula-box {
+  border: 1px solid #d8dee6;
+  border-radius: 10px;
+  padding: 12px 14px;
+  font-weight: 700;
+  background: #f7f9fb;
+}
+.scoring-rules-link { margin: -4px 0 4px; }
+
+/* v0.7.0 test/admin control clarity + bug report link */
+.brand-stack { margin-right:auto; display:flex; flex-direction:column; align-items:flex-start; line-height:1.1; }
+.brand-stack .brand { margin-right:0; }
+.bug-report-link { margin-top:4px; font-size:.72rem; font-weight:500; opacity:.72; text-decoration:underline; text-underline-offset:2px; }
+.bug-report-link:hover { opacity:1; }
+.admin-mode-control { display:flex; align-items:center; gap:7px; white-space:nowrap; }
+.admin-mode-status { border:1px solid rgba(255,255,255,.45); border-radius:999px; padding:6px 9px; background:rgba(255,255,255,.08); font-size:.86rem; font-weight:700; }
+.admin-mode-status.on { background:#fff2cc; color:#6a4a00; border-color:#f0d27a; }
+.topbar-action-link { border:0; padding:0; background:transparent; color:white; font-size:.76rem; text-decoration:underline; text-underline-offset:2px; opacity:.8; font-weight:600; }
+.topbar-action-link:hover { opacity:1; }
+.setting-action-group { display:flex; align-items:center; gap:10px; flex-wrap:wrap; justify-content:flex-end; }
+.setting-status { border-radius:999px; padding:6px 10px; background:#e8edf3; color:#42505f; font-size:.84rem; font-weight:700; }
+.setting-status.on { background:#e4f5e8; color:#236b34; }
+.bug-details { min-height:150px; resize:vertical; }
+@media (max-width:760px) {
+  .brand-stack { width:100%; margin-right:0; }
+  .admin-mode-control { width:100%; }
+}
+
+/* v0.7.0 compact developer controls + standings layout polish */
+.shell { max-width: 1280px; }
+.nav-inner { max-width: 1280px; }
+
+.ui-toggle,
+.nav-admin-toggle { display:inline-flex; align-items:center; gap:7px; cursor:pointer; user-select:none; }
+.ui-toggle input,
+.nav-admin-toggle input { position:absolute; opacity:0; pointer-events:none; }
+.ui-toggle-track,
+.nav-toggle-track { width:38px; height:22px; border-radius:999px; background:#c9d2dc; padding:3px; display:inline-flex; align-items:center; transition:.18s ease; flex:0 0 auto; }
+.ui-toggle-thumb,
+.nav-toggle-thumb { width:16px; height:16px; border-radius:50%; background:#fff; box-shadow:0 1px 3px rgba(0,0,0,.2); transform:translateX(0); transition:.18s ease; }
+.ui-toggle input:checked + .ui-toggle-track,
+.nav-admin-toggle input:checked + .nav-toggle-track { background:#2f9e5b; }
+.ui-toggle input:checked + .ui-toggle-track .ui-toggle-thumb,
+.nav-admin-toggle input:checked + .nav-toggle-track .nav-toggle-thumb { transform:translateX(16px); }
+.ui-toggle input:disabled + .ui-toggle-track { opacity:.55; }
+.ui-toggle-text,
+.nav-toggle-state { font-size:.78rem; font-weight:700; min-width:24px; }
+.nav-admin-toggle { color:#fff; white-space:nowrap; font-size:.82rem; }
+.nav-toggle-track { background:rgba(255,255,255,.34); }
+.nav-admin-toggle input:checked + .nav-toggle-track { background:#f3d77c; }
+.nav-toggle-state { opacity:.9; }
+
+.developer-tools-panel { margin-top:18px; padding:0; overflow:hidden; }
+.developer-tools-panel > summary { cursor:pointer; padding:12px 16px; display:flex; align-items:center; justify-content:space-between; font-size:.92rem; }
+.developer-tools-panel > summary::after { content:"▾"; color:#66717f; }
+.developer-tools-panel[open] > summary::after { content:"▴"; }
+.developer-summary-note { margin-left:8px; font-size:.78rem; font-weight:400; }
+.developer-tools-body { border-top:1px solid #e5e9ee; padding:12px 16px; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+.developer-control { min-height:64px; border:1px solid #e1e6eb; border-radius:10px; padding:10px 12px; display:flex; align-items:center; gap:12px; justify-content:space-between; background:#fafbfc; }
+.developer-control.disabled { opacity:.52; background:#f3f5f7; }
+.developer-control-note { font-size:.78rem; margin-top:3px; }
+.developer-inline-message { font-size:.75rem; }
+.developer-tool-link { font-size:.82rem; font-weight:700; color:#1f6fb2; text-decoration:underline; text-underline-offset:2px; }
+.developer-tool-link.disabled { color:#7c8793; text-decoration:none; cursor:not-allowed; }
+
+.standings-wide { width:100%; }
+.season-dashboard { grid-template-columns:minmax(570px,1.25fr) minmax(470px,1fr); gap:18px; }
+.season-standings-card { overflow:hidden; }
+.season-total-table-wrap { overflow-x:auto; }
+.season-total-table { min-width:760px; }
+.season-total-table th,
+.season-total-table td { padding-left:8px; padding-right:8px; white-space:nowrap; }
+.rank-movement-cell { width:26px; text-align:center !important; padding-right:2px !important; }
+.rank-arrow { display:inline-block; font-size:.82rem; font-weight:900; min-width:14px; text-align:center; }
+.rank-arrow.up { color:#18864b; }
+.rank-arrow.down { color:#c23333; }
+.rank-arrow.neutral { color:#9aa4ae; }
+
+@media (max-width: 1120px) {
+  .season-dashboard { grid-template-columns:1fr; }
+}
+@media (max-width: 760px) {
+  .developer-tools-body { grid-template-columns:1fr; }
+  .nav-admin-toggle { width:auto; }
+}
+
+/* v0.7.0 compact season standings: readable without horizontal scrolling */
+.season-dashboard {
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, .9fr);
+  gap: 14px;
+}
+.season-standings-card,
+.season-performance-card {
+  padding: 14px 16px;
+}
+.season-standings-card h2,
+.season-performance-card h2 {
+  font-size: 1.25rem;
+  line-height: 1.2;
+  margin-bottom: 10px;
+}
+.season-total-table-wrap {
+  overflow: hidden;
+}
+.season-total-table {
+  width: 100%;
+  table-layout: fixed;
+  font-size: .79rem;
+}
+.season-total-table th,
+.season-total-table td {
+  padding: 7px 4px;
+  line-height: 1.18;
+  white-space: nowrap;
+}
+.season-total-table th {
+  font-size: .72rem;
+  letter-spacing: -.01em;
+}
+.season-total-table th:nth-child(1) { width: 44px; }
+.season-total-table th:nth-child(2) { width: 112px; }
+.season-total-table th:nth-child(3) { width: 50px; }
+.season-total-table th:nth-child(4) { width: 52px; }
+.season-total-table th:nth-child(5) { width: 48px; }
+.season-total-table th:nth-child(6) { width: 50px; }
+.season-total-table th:nth-child(7) { width: 44px; }
+.season-total-table th:nth-child(8) { width: 58px; }
+.season-total-table th:nth-child(9) { width: 48px; }
+.rank-cell {
+  display:flex;
+  align-items:center;
+  gap:5px;
+  font-variant-numeric: tabular-nums;
+}
+.rank-arrow { font-size:.72rem; line-height:1; font-weight:800; }
+.rank-arrow.up { color:#16803c; }
+.rank-arrow.down { color:#b42318; }
+.rank-arrow.neutral { color:#98a2b3; font-size:.9rem; }
+.player-name-cell {
+  white-space: normal !important;
+  overflow-wrap:anywhere;
+}
+
+/* Keep player controls compact and give the chart the full card width. */
+.season-chart-controls {
+  display:flex;
+  flex-direction:column;
+  gap:10px;
+}
+.player-filter-panel {
+  padding: 9px 10px;
+}
+.player-filter-panel > .label { margin-bottom:5px; }
+.player-filter-panel > .input {
+  max-width: 190px;
+  padding: 7px 9px;
+  font-size:.82rem;
+}
+.player-check-list {
+  max-height: none;
+  overflow: visible;
+  margin-top:6px;
+  display:flex;
+  flex-wrap:wrap;
+  gap:2px 10px;
+}
+.chart-player-check {
+  padding:4px 1px;
+  font-size:.78rem;
+}
+.all-check { padding-top:6px; }
+.line-swatch { width:15px; }
+.season-chart-panel {
+  width:100%;
+  min-width:0;
+  padding:6px;
+}
+.season-chart-wrap svg {
+  width:100%;
+  min-width:0;
+  max-width:100%;
+}
+.season-performance-card > .muted,
+.season-performance-card .muted {
+  font-size:.78rem;
+  line-height:1.3;
+}
+
+@media (max-width: 1100px) {
+  .season-dashboard { grid-template-columns:1fr; }
+  .season-total-table { font-size:.82rem; }
+}
+
+@media (max-width: 760px) {
+  .season-total-table-wrap { overflow-x:auto; }
+  .season-total-table { min-width:620px; }
+}
+
+
+/* v0.7.1 account validation and compact control polish */
+.nav-admin-toggle { gap:6px; }
+.developer-control-copy { min-width:0; flex:1 1 auto; }
+.developer-control-toggle { flex:0 0 auto; min-width:76px; justify-content:flex-end; }
+.developer-inline-message { min-height:1.1em; margin-top:3px; font-size:.75rem; color:#66717f; }
+.bug-success { display:flex; align-items:center; gap:10px; flex-wrap:wrap; color:#236b34; font-weight:600; }
+.bug-another-link { font-weight:700; }
+
+
+/* v0.7.0 final profile, chart filter and bug-report admin polish */
+.account-message { font-size:.9rem; font-weight:600; }
+.account-message.error { color:#b42318; }
+.account-message.success { color:#236b34; }
+
+.admin-heading-row { align-items:center; }
+.bug-count-link { font-size:.85rem; font-weight:700; color:#536273; text-decoration:none; border:1px solid #d9e0e7; border-radius:999px; padding:6px 10px; background:#fff; }
+.bug-count-link.active { color:#9f1c1c; border-color:#efb7b7; background:#fff3f3; }
+.bug-count-link:hover { text-decoration:underline; text-underline-offset:2px; }
+.bug-report-admin-card { gap:8px; }
+.bug-report-meta, .bug-report-source { font-size:.8rem; }
+.bug-report-details-text { white-space:pre-wrap; line-height:1.45; }
+
+.player-dropdown { position:relative; width:min(320px,100%); z-index:3; }
+.player-dropdown > summary { list-style:none; cursor:pointer; border:1px solid #d8dee6; border-radius:9px; background:#fff; padding:8px 11px; display:flex; justify-content:space-between; align-items:center; gap:12px; font-size:.84rem; font-weight:700; }
+.player-dropdown > summary::-webkit-details-marker { display:none; }
+.player-dropdown > summary::after { content:"▾"; color:#667085; margin-left:auto; }
+.player-dropdown[open] > summary::after { content:"▴"; }
+.player-dropdown-menu { position:absolute; left:0; top:calc(100% + 5px); width:min(340px,90vw); border:1px solid #d8dee6; border-radius:10px; background:#fff; box-shadow:0 10px 28px rgba(20,32,45,.14); padding:10px; }
+.player-dropdown-menu > .input { width:100%; font-size:.82rem; padding:7px 9px; }
+.player-dropdown .player-check-list { display:block; max-height:260px; overflow-y:auto; margin-top:5px; }
+.player-dropdown .chart-player-check { display:flex; align-items:center; gap:7px; padding:6px 2px; font-size:.82rem; }
+.player-dropdown .all-check { border-bottom:1px solid #e7ebef; margin-top:5px; padding-bottom:8px; }
+.season-chart-controls { overflow:visible; }
+.season-performance-card { overflow:visible; }

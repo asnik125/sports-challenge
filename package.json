@@ -1,6 +1,6 @@
 {
   "name": "sports-challenge",
-  "version": "0.6.1",
+  "version": "0.7.0",
   "private": true,
   "scripts": {
     "dev": "next dev",
@@ -12,7 +12,8 @@
     "firebase": "latest",
     "next": "latest",
     "react": "latest",
-    "react-dom": "latest"
+    "react-dom": "latest",
+    "firebase-admin": "latest"
   },
   "devDependencies": {
     "@types/node": "latest",

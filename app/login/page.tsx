@@ -7,7 +7,8 @@ import {
   sendPasswordResetEmail,
   updateProfile,
 } from "firebase/auth";
-import { auth } from "@/lib/firebase";
+import { doc, getDoc } from "firebase/firestore";
+import { auth, db } from "@/lib/firebase";
 import { ensureProfile } from "@/lib/data";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/components/AuthProvider";
@@ -19,30 +20,61 @@ export default function LoginPage() {
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [message, setMessage] = useState("");
+  const [submitting, setSubmitting] = useState(false);
   const router = useRouter();
   const { user, loading } = useAuth();
 
+  async function destinationForUser(uid: string) {
+    const snap = await getDoc(doc(db, "profiles", uid));
+    // Only profiles explicitly created with rulesShown:false are in onboarding.
+    // Existing profiles without the field continue to Picks normally.
+    return snap.exists() && snap.data().rulesShown === false ? "/rules" : "/picks";
+  }
+
   useEffect(() => {
-    if (!loading && user) router.replace("/picks");
-  }, [user, loading, router]);
+    if (loading || !user || submitting) return;
+    destinationForUser(user.uid)
+      .then(destination => router.replace(destination))
+      .catch(() => router.replace("/picks"));
+  }, [user, loading, submitting, router]);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setMessage("");
+    setSubmitting(true);
 
     try {
       if (mode === "register") {
+        const nextName = name.trim();
+        if (!nextName) {
+          setMessage("Enter a display name.");
+          return;
+        }
         if (password !== confirmPassword) {
           setMessage("Passwords do not match.");
           return;
         }
-        const credential = await createUserWithEmailAndPassword(auth, email, password);
-        await updateProfile(credential.user, { displayName: name });
+        const nameResponse = await fetch("/api/auth/display-name-exists", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ displayName: nextName }),
+        });
+        const nameResult = await nameResponse.json();
+        if (!nameResponse.ok) throw new Error(nameResult?.error || "Could not check this display name.");
+        if (nameResult.exists) {
+          setMessage("That display name is already used by another player. Please choose a different name.");
+          return;
+        }
+        const credential = await createUserWithEmailAndPassword(auth, email.trim(), password);
+        await updateProfile(credential.user, { displayName: nextName });
         await ensureProfile(
           credential.user.uid,
           email,
-          name || email.split("@")[0]
+          nextName
         );
+        // Registration signs the user in automatically. New profiles start with
+        // rulesShown:false, so their first authenticated screen is Rules.
+        router.push("/rules");
       } else {
         const credential = await signInWithEmailAndPassword(auth, email, password);
         await ensureProfile(
@@ -50,11 +82,12 @@ export default function LoginPage() {
           credential.user.email || email,
           credential.user.displayName || email.split("@")[0]
         );
+        router.push(await destinationForUser(credential.user.uid));
       }
-
-      router.push("/picks");
     } catch (err: any) {
       setMessage(err.message ?? "Authentication failed.");
+    } finally {
+      setSubmitting(false);
     }
   }
 
@@ -67,6 +100,21 @@ export default function LoginPage() {
     }
 
     try {
+      const response = await fetch("/api/auth/email-exists", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: targetEmail }),
+      });
+      const result = await response.json();
+
+      if (!response.ok) {
+        throw new Error(result?.error || "Could not check this email address.");
+      }
+      if (!result.exists) {
+        setMessage("No Sports Challenge account was found for this email address.");
+        return;
+      }
+
       await sendPasswordResetEmail(auth, targetEmail);
       setMessage("Password reset email sent. Check your inbox and spam folder.");
     } catch (err: any) {
@@ -74,13 +122,18 @@ export default function LoginPage() {
     }
   }
 
-  if (loading || user) {
+  if (loading || (user && !submitting)) {
     return <div className="card">Loading…</div>;
   }
 
   return (
     <div className="card" style={{ maxWidth: 520, margin: "30px auto" }}>
       <h1>{mode === "login" ? "Login" : "Register"}</h1>
+
+      <div className="game-intro">
+        <strong>Pick the winners. Earn points. Climb the standings.</strong>
+        <div>Sports Challenge is a friendly season-long prediction game. Join at any time and make your picks before each game starts.</div>
+      </div>
 
       <form className="stack" onSubmit={submit}>
         {mode === "register" && (
@@ -144,8 +197,8 @@ export default function LoginPage() {
 
         {message && <div className="muted">{message}</div>}
 
-        <button className="btn" type="submit">
-          {mode === "login" ? "Login" : "Create account"}
+        <button className="btn" type="submit" disabled={submitting}>
+          {submitting ? "Please wait…" : mode === "login" ? "Login" : "Create account"}
         </button>
       </form>
 

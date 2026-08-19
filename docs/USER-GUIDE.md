@@ -76,3 +76,20 @@ Admin currently includes:
 TEST seasons are development/regression tools.
 
 They can be completely hidden from normal use by configuration. They are not part of the normal contest experience.
+
+## Rules and first-time player onboarding
+
+Newly registered players are shown **Rules** as their first authenticated page.
+
+This is informational only. There is no required acknowledgement, checkbox, or acceptance step. A player can immediately use the normal navigation to go to Picks, Standings, or Profile.
+
+After Rules has been shown once, later logins go directly to **Picks**. **Rules** remains permanently available in the top navigation.
+
+The Rules page explains:
+- how to choose and change a pick;
+- per-game kickoff locking;
+- joining during an active week or later in the season;
+- Correct, Wrong, Missed, Pending, and Tie results;
+- Points, Accuracy, and Participation;
+- standings tie-break order;
+- local display of kickoff times and the common real-world lock moment.

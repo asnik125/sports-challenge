@@ -36,29 +36,24 @@ export function TestToolsSetting() {
   const effective = enabled ?? (process.env.NEXT_PUBLIC_TEST_TOOLS !== "false");
 
   return (
-    <div className="card stack">
-      <div className="row between">
-        <div>
-          <h2 style={{ margin: 0 }}>Test Tools</h2>
-          <p className="muted" style={{ marginBottom: 0 }}>
-            Controls TEST seasons and the Test Clock for all users. No redeploy is required.
-          </p>
+    <div className="developer-control">
+      <div className="developer-control-copy">
+        <strong>Test Tools</strong>
+        <div className="muted developer-control-note">Enable TEST-only developer features.</div>
+        <div className="developer-inline-message" aria-live="polite">
+          {message || (effective ? "Test Tools enabled." : "Test Tools disabled.")}
         </div>
-        <button
-          type="button"
-          className={effective ? "btn" : "btn secondary"}
-          disabled={saving}
-          onClick={() => change(!effective)}
-        >
-          {saving ? "Saving…" : `Test Tools ${effective ? "ON" : "OFF"}`}
-        </button>
       </div>
-      {enabled === null && (
-        <div className="muted">
-          Using the legacy Vercel setting until this switch is changed once.
-        </div>
-      )}
-      {message && <div className="muted">{message}</div>}
+      <label className="ui-toggle developer-control-toggle" aria-label="Test Tools">
+        <input
+          type="checkbox"
+          checked={effective}
+          disabled={saving}
+          onChange={(event) => change(event.target.checked)}
+        />
+        <span className="ui-toggle-track"><span className="ui-toggle-thumb" /></span>
+        <span className="ui-toggle-text">{effective ? "ON" : "OFF"}</span>
+      </label>
     </div>
   );
 }

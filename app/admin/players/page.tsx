@@ -6,12 +6,13 @@ import { RequireAuth } from "@/components/RequireAuth";
 import { useAuth } from "@/components/AuthProvider";
 import { db } from "@/lib/firebase";
 
-type ProfileRow = {
+ type ProfileRow = {
   id: string;
   displayName?: string;
   email?: string;
   role?: "player" | "admin";
   reminderEmailEnabled?: boolean;
+  hidden?: boolean;
 };
 
 export default function PlayersPage() {
@@ -50,7 +51,7 @@ function PlayersInner() {
     const q = search.trim().toLowerCase();
     if (!q) return profiles;
     return profiles.filter(p =>
-      `${p.displayName || ""} ${p.email || ""} ${p.role || "player"}`
+      `${p.displayName || ""} ${p.email || ""} ${p.role || "player"} ${p.hidden ? "hidden" : "visible"}`
         .toLowerCase()
         .includes(q)
     );
@@ -102,13 +103,88 @@ function PlayersInner() {
     }
   }
 
+  async function toggleHidden(profile: ProfileRow) {
+    if ((profile.role || "player") === "admin") {
+      setMessage("Admin accounts cannot be hidden. Remove Admin access first.");
+      return;
+    }
+
+    const label = profile.displayName || profile.email || "this player";
+    const nextHidden = !profile.hidden;
+    const verb = nextHidden ? "hide" : "show";
+    if (!window.confirm(`Are you sure you want to ${verb} ${label}?`)) return;
+
+    setBusyId(profile.id);
+    setMessage("");
+    try {
+      await updateDoc(doc(db, "profiles", profile.id), { hidden: nextHidden });
+      setProfiles(rows => rows.map(row =>
+        row.id === profile.id ? { ...row, hidden: nextHidden } : row
+      ));
+      setMessage(nextHidden
+        ? `${label} is hidden from standings and player lists.`
+        : `${label} is visible again.`
+      );
+    } catch (error: any) {
+      console.error(error);
+      setMessage(error?.message || "Visibility change failed.");
+    } finally {
+      setBusyId("");
+    }
+  }
+
+  async function deletePlayer(profile: ProfileRow) {
+    if ((profile.role || "player") === "admin") {
+      setMessage("Remove Admin access before deleting this account.");
+      return;
+    }
+    if (profile.id === user?.uid) {
+      setMessage("You cannot delete your own account here.");
+      return;
+    }
+
+    const label = profile.displayName || profile.email || "this player";
+    const confirmation = window.prompt(
+      `Permanent action: delete ${label} from Firebase Authentication and Sports Challenge.\n\nType DELETE to confirm.`
+    );
+    if (confirmation !== "DELETE") {
+      if (confirmation !== null) setMessage("Delete cancelled: confirmation text did not match.");
+      return;
+    }
+
+    setBusyId(profile.id);
+    setMessage("");
+    try {
+      if (!user) throw new Error("Not signed in.");
+      const token = await user.getIdToken();
+      const response = await fetch(`/api/admin/players/${profile.id}`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ action: "delete" }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result?.error || "Delete failed.");
+
+      setProfiles(rows => rows.filter(row => row.id !== profile.id));
+      setMessage(`${label} was permanently deleted.`);
+    } catch (error: any) {
+      console.error(error);
+      setMessage(error?.message || "Delete failed.");
+    } finally {
+      setBusyId("");
+    }
+  }
+
   return (
     <div className="stack">
       <div>
         <h1>Players</h1>
         <p className="muted">
-          Manage contest roles. Admin mode is still OFF by default for every Admin,
-          so an Admin can participate as a normal player without seeing editing tools.
+          Manage roles, visibility and player accounts. Hidden players can still sign in and make picks,
+          but they are excluded from standings and player-facing lists.
         </p>
       </div>
 
@@ -119,11 +195,12 @@ function PlayersInner() {
           <div>
             <strong>{profiles.length} profiles</strong>
             <span className="muted"> · {admins.length} Admin{admins.length === 1 ? "" : "s"}</span>
+            <span className="muted"> · {profiles.filter(p => p.hidden).length} hidden</span>
           </div>
           <input
             className="input"
             style={{ maxWidth: 320 }}
-            placeholder="Search name, email or role…"
+            placeholder="Search name, email, role or hidden…"
             value={search}
             onChange={e => setSearch(e.target.value)}
           />
@@ -136,16 +213,17 @@ function PlayersInner() {
                 <th>Name</th>
                 <th>Email</th>
                 <th>Role</th>
+                <th>Visibility</th>
                 <th>Email reminders</th>
-                <th>Action</th>
+                <th>Actions</th>
               </tr>
             </thead>
             <tbody>
               {visible.map(profile => {
                 const role = profile.role || "player";
                 const self = profile.id === user?.uid;
-                const removingLastAdmin =
-                  role === "admin" && admins.length <= 1;
+                const removingLastAdmin = role === "admin" && admins.length <= 1;
+                const disabled = busyId === profile.id;
 
                 return (
                   <tr key={profile.id}>
@@ -159,32 +237,51 @@ function PlayersInner() {
                         {role === "admin" ? "Admin" : "Player"}
                       </span>
                     </td>
+                    <td>
+                      <span className={profile.hidden ? "badge" : "badge success"}>
+                        {profile.hidden ? "Hidden" : "Visible"}
+                      </span>
+                    </td>
                     <td>{profile.reminderEmailEnabled === false ? "Off" : "On"}</td>
                     <td>
-                      {role === "admin" ? (
+                      <div className="row player-actions">
+                        {role === "admin" ? (
+                          <button
+                            className="btn secondary"
+                            disabled={disabled || self || removingLastAdmin}
+                            title={
+                              self
+                                ? "You cannot remove your own Admin role here."
+                                : removingLastAdmin
+                                ? "At least one Admin must remain."
+                                : "Change this Admin back to Player"
+                            }
+                            onClick={() => changeRole(profile, "player")}
+                          >
+                            Remove Admin
+                          </button>
+                        ) : (
+                          <button className="btn" disabled={disabled} onClick={() => changeRole(profile, "admin")}>
+                            Make Admin
+                          </button>
+                        )}
+
                         <button
                           className="btn secondary"
-                          disabled={busyId === profile.id || self || removingLastAdmin}
-                          title={
-                            self
-                              ? "You cannot remove your own Admin role here."
-                              : removingLastAdmin
-                              ? "At least one Admin must remain."
-                              : "Change this Admin back to Player"
-                          }
-                          onClick={() => changeRole(profile, "player")}
+                          disabled={disabled || role === "admin"}
+                          onClick={() => toggleHidden(profile)}
                         >
-                          Remove Admin
+                          {profile.hidden ? "Show" : "Hide"}
                         </button>
-                      ) : (
+
                         <button
-                          className="btn"
-                          disabled={busyId === profile.id}
-                          onClick={() => changeRole(profile, "admin")}
+                          className="btn danger"
+                          disabled={disabled || role === "admin" || self}
+                          onClick={() => deletePlayer(profile)}
                         >
-                          Make Admin
+                          Delete
                         </button>
-                      )}
+                      </div>
                     </td>
                   </tr>
                 );
@@ -195,11 +292,8 @@ function PlayersInner() {
       </div>
 
       <div className="notice">
-        <strong>Account creation, deletion and password-reset email are not included yet.</strong>
-        <span>
-          {" "}Those operations should be implemented later through a server-side Firebase Admin SDK,
-          not by granting extra privileges to browser code.
-        </span>
+        <strong>Delete is permanent.</strong>
+        <span> It removes the Firebase Authentication account and Sports Challenge profile. Historical pick documents are left untouched.</span>
       </div>
     </div>
   );

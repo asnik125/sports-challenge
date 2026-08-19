@@ -23,8 +23,11 @@ service cloud.firestore {
 
     function effectiveNowForGame(gameId) {
       let season = seasonDocForGame(gameId);
-      return season.data.mode == "test" && season.data.testNow != null
-        ? season.data.testNow
+      let mode = season.data.get("mode", "live");
+      let testNow = season.data.get("testNow", null);
+
+      return mode == "test" && testNow != null
+        ? testNow
         : request.time;
     }
 
@@ -32,11 +35,16 @@ service cloud.firestore {
       let game = gameDoc(gameId);
       let season = seasonDocForGame(gameId);
       let round = get(/databases/$(database)/documents/rounds/$(game.data.roundId));
-      return season.data.mode != "test"
+
+      let mode = season.data.get("mode", "live");
+      let testNow = season.data.get("testNow", null);
+      let testOpenAt = round.data.get("testOpenAt", null);
+
+      return mode != "test"
         || (
-          season.data.testNow != null
-          && round.data.testOpenAt != null
-          && season.data.testNow >= round.data.testOpenAt
+          testNow != null
+          && testOpenAt != null
+          && testNow >= testOpenAt
         );
     }
 
@@ -48,15 +56,23 @@ service cloud.firestore {
       allow read: if signedIn();
       allow create: if signedIn()
         && request.auth.uid == uid
-        && request.resource.data.role == "player";
+        && request.resource.data.role == "player"
+        && request.resource.data.hidden != true;
       allow update: if isAdmin() || (
         signedIn()
         && request.auth.uid == uid
         && request.resource.data.role == resource.data.role
+        && request.resource.data.hidden == resource.data.hidden
       );
       allow delete: if isAdmin();
     }
 
+
+    match /bugReports/{id} {
+      allow create: if signedIn()
+        && request.resource.data.userId == request.auth.uid;
+      allow read, update, delete: if isAdmin();
+    }
 
     match /settings/{id} {
       allow read: if signedIn();

@@ -2,43 +2,33 @@
 
 import Link from "next/link";
 import { signOut } from "firebase/auth";
-import { doc, getDoc } from "firebase/firestore";
+import { doc, onSnapshot } from "firebase/firestore";
 import { useEffect, useState } from "react";
 import { auth, db } from "@/lib/firebase";
 import { useAuth } from "./AuthProvider";
-import { APP_VERSION } from "@/lib/version";
 import { useAdminMode } from "./AdminModeProvider";
 
 export function Nav() {
   const { user, role } = useAuth();
-  const { adminMode, toggleAdminMode } = useAdminMode();
+  const { adminMode, setAdminMode } = useAdminMode();
   const [displayName, setDisplayName] = useState("");
 
   useEffect(() => {
-    let active = true;
+    if (!user) {
+      setDisplayName("");
+      return;
+    }
 
-    (async () => {
-      if (!user) {
-        if (active) setDisplayName("");
-        return;
-      }
-
-      try {
-        const snap = await getDoc(doc(db, "profiles", user.uid));
+    const unsubscribe = onSnapshot(
+      doc(db, "profiles", user.uid),
+      snap => {
         const profileName = snap.exists() ? snap.data().displayName : "";
-        if (active) {
-          setDisplayName(profileName || user.displayName || user.email || "Player");
-        }
-      } catch {
-        if (active) {
-          setDisplayName(user.displayName || user.email || "Player");
-        }
-      }
-    })();
+        setDisplayName(profileName || user.displayName || user.email || "Player");
+      },
+      () => setDisplayName(user.displayName || user.email || "Player")
+    );
 
-    return () => {
-      active = false;
-    };
+    return unsubscribe;
   }, [user]);
 
   const visibleRole = role === "admin" && adminMode ? "Admin" : "Player";
@@ -46,12 +36,16 @@ export function Nav() {
   return (
     <header className="topbar">
       <div className="nav-inner">
-        <Link href="/" className="brand">Sports Challenge <span className="version-badge">{APP_VERSION}</span></Link>
+        <div className="brand-stack">
+          <Link href="/" className="brand">Sports Challenge</Link>
+          {user && <Link href="/report-bug" className="bug-report-link">Found a bug?</Link>}
+        </div>
 
         {user && (
           <>
             <Link className="nav-link" href="/picks">Picks</Link>
             <Link className="nav-link" href="/standings">Standings</Link>
+            <Link className="nav-link" href="/rules">Rules</Link>
             <Link className="nav-link" href="/profile">Profile</Link>
 
             {role === "admin" && adminMode && (
@@ -59,13 +53,11 @@ export function Nav() {
             )}
 
             {role === "admin" && (
-              <button
-                className={adminMode ? "admin-toggle on" : "admin-toggle"}
-                onClick={toggleAdminMode}
-                type="button"
-              >
-                Admin mode {adminMode ? "ON" : "OFF"}
-              </button>
+              <label className="nav-admin-toggle" title="Switch between Player and Admin mode" aria-label="Admin mode">
+                <input type="checkbox" checked={adminMode} onChange={e=>setAdminMode(e.target.checked)} />
+                <span className="nav-toggle-track"><span className="nav-toggle-thumb" /></span>
+                <span className="nav-toggle-state">{adminMode ? "ON" : "OFF"}</span>
+              </label>
             )}
 
             <span className="user-chip">

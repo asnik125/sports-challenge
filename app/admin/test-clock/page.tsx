@@ -82,6 +82,10 @@ function TestClockInner() {
     <div>
       <h1>Test Clock</h1>
       <p className="muted">Only TEST seasons use this clock. LIVE seasons always use real time.</p>
+      <p className="muted">
+        Kickoff times shown to players use their device/browser timezone. A game locks at the same real-world instant for everyone.
+        TEST seasons can use the virtual time below so an Admin can verify week opening and game-lock behavior without changing live-season time.
+      </p>
     </div>
 
     <div className="card stack">

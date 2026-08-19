@@ -41,3 +41,12 @@ Restart Next.js after changing the flag.
 ## Important
 
 If the repository's `firestore.rules` differs from the currently published Firebase rules, publish the repository version before testing the affected features.
+
+
+## v0.6.2
+
+See `docs/RELEASE-NOTES-v0.6.2.md` and `docs/V0.6.2-SETUP.md`.
+
+
+## v0.7.0
+Tournament scoring, player rules/onboarding, compact developer controls, bug reporting, and standings rank movement.

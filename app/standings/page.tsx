@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { RequireAuth } from "@/components/RequireAuth";
 import { db } from "@/lib/firebase";
 import { formatLocalKickoff } from "@/lib/time";
@@ -37,7 +38,7 @@ function StandingsInner() {
       listSeasons(),
     ]);
 
-    const profileRows=profileSnap.docs.map(d=>({id:d.id,...d.data()} as any));
+    const profileRows=profileSnap.docs.map(d=>({id:d.id,...d.data()} as any)).filter((p:any)=>p.hidden!==true);
     const roundRows=roundSnap.docs.map(d=>({id:d.id,...d.data()} as any));
     const gameRows=gameSnap.docs.map(d=>({id:d.id,...d.data()} as any));
     const seasonById=Object.fromEntries(seasonRows.map((s:any)=>[s.id,s]));
@@ -124,9 +125,59 @@ function StandingsInner() {
         attempts++;
         if(pick.selectedTeamId===winnerTeamId(game))correct++;
       }
-      return {...profile,correct,attempts,percent:attempts?(correct/attempts)*100:0};
-    }).sort((a,b)=>b.correct-a.correct||b.percent-a.percent||String(a.displayName).localeCompare(String(b.displayName)));
+      const gamesPlayed=finalNonTie.length;
+      const wrong=attempts-correct;
+      const missed=Math.max(0,gamesPlayed-attempts);
+      const accuracy=attempts?(correct/attempts)*100:0;
+      const participation=gamesPlayed?(attempts/gamesPlayed)*100:0;
+      return {...profile,points:correct,correct,wrong,missed,attempts,gamesPlayed,accuracy,participation};
+    }).sort((a,b)=>
+      b.points-a.points
+      || b.attempts-a.attempts
+      || b.accuracy-a.accuracy
+      || String(a.displayName||a.email||"").localeCompare(String(b.displayName||b.email||""))
+    );
   },[profiles,visibleGames,pickMap]);
+
+  const seasonRankMovement=useMemo(()=>{
+    if(!seasonId || !selectedSeason || !standings.length) return {} as Record<string, number>;
+
+    const roundNumberById=Object.fromEntries(
+      rounds.filter(r=>r.seasonId===seasonId).map(r=>[r.id,Number(r.number)||0])
+    );
+    const finalSeasonGames=games
+      .filter(g=>g.seasonId===seasonId && g.startTime?.toMillis && g.startTime.toMillis()<=effectiveNow)
+      .map(g=>materializeGame(g,selectedSeason))
+      .filter(g=>{ const winner=winnerTeamId(g); return winner!==undefined && winner!==null; });
+
+    const latestWeek=Math.max(0,...finalSeasonGames.map(g=>roundNumberById[g.roundId]||0));
+    if(latestWeek<=1) return Object.fromEntries(standings.map(row=>[row.id,0]));
+
+    const previousGames=finalSeasonGames.filter(g=>(roundNumberById[g.roundId]||0)<latestWeek);
+    const previousRows=profiles.map(profile=>{
+      let correct=0,attempts=0;
+      for(const game of previousGames){
+        const pick=pickMap[`${profile.id}_${game.id}`];
+        if(!pick) continue;
+        attempts++;
+        if(pick.selectedTeamId===winnerTeamId(game)) correct++;
+      }
+      const accuracy=attempts?(correct/attempts)*100:0;
+      return {...profile,points:correct,attempts,accuracy};
+    }).sort((a,b)=>
+      b.points-a.points
+      || b.attempts-a.attempts
+      || b.accuracy-a.accuracy
+      || String(a.displayName||a.email||"").localeCompare(String(b.displayName||b.email||""))
+    );
+
+    const previousRank=Object.fromEntries(previousRows.map((row,index)=>[row.id,index+1]));
+    return Object.fromEntries(standings.map((row,index)=>{
+      const current=index+1;
+      const previous=previousRank[row.id] ?? current;
+      return [row.id, previous-current];
+    }));
+  },[seasonId,selectedSeason,standings,rounds,games,effectiveNow,profiles,pickMap]);
 
   useEffect(()=>{
     if(!standings.length){setSelectedPlayerId("");return;}
@@ -209,7 +260,7 @@ function StandingsInner() {
   if(loading)return <div className="card">Loading…</div>;
   if(!availableRounds.length)return <div className="card muted">No available weeks yet.</div>;
 
-  return <div className="stack">
+  return <div className="stack standings-wide">
     <div className="row">
       <h1 style={{margin:0}}>Standings</h1>
       <div className="segmented">
@@ -223,12 +274,16 @@ function StandingsInner() {
 
     {selectedSeason?.mode==="test"&&<div className="card test-clock-banner"><strong>TEST TIME:</strong> {formatLocalKickoff(effectiveNow)} · Week state: <strong>{selectedRoundState}</strong></div>}
 
+    <div className="muted scoring-rules-link">
+      Need a scoring refresher? <Link href="/rules"><strong>Read the Rules</strong></Link>.
+    </div>
+
     {mode==="week"&&<>
       <div className="card">
         <h2>{selectedSeason?.year||""} {selectedRound?.name||"Week"}</h2>
-        <table className="table"><thead><tr><th>#</th><th>Player</th><th>Correct</th><th>Attempts</th><th>%</th></tr></thead><tbody>
-          {standings.map((row,index)=><tr key={row.id}><td>{index+1}</td><td><button className="link-button" onClick={()=>setSelectedPlayerId(row.id)}><strong>{row.displayName||row.email||"Player"}</strong></button></td><td>{row.correct}</td><td>{row.attempts}</td><td>{row.attempts?`${row.percent.toFixed(1)}%`:"—"}</td></tr>)}
-        </tbody></table>
+        <div className="responsive-table-wrap"><table className="table"><thead><tr><th>#</th><th>Player</th><th>Points</th><th>Correct</th><th>Wrong</th><th>Missed</th><th>Picks Made</th><th>Accuracy</th><th>Participation</th></tr></thead><tbody>
+          {standings.map((row,index)=><tr key={row.id}><td>{index+1}</td><td><button className="link-button" onClick={()=>setSelectedPlayerId(row.id)}><strong>{row.displayName||row.email||"Player"}</strong></button></td><td><strong>{row.points}</strong></td><td>{row.correct}</td><td>{row.wrong}</td><td>{row.missed}</td><td>{row.attempts}</td><td>{row.attempts?`${row.accuracy.toFixed(1)}%`:"—"}</td><td>{row.gamesPlayed?`${row.participation.toFixed(1)}%`:"—"}</td></tr>)}
+        </tbody></table></div>
       </div>
 
       <div className="card stack">
@@ -259,9 +314,15 @@ function StandingsInner() {
     {mode==="season"&&<div className="season-dashboard">
       <div className="card season-standings-card">
         <h2>{selectedSeason?.year||""} Season total</h2>
-        <table className="table"><thead><tr><th>#</th><th>Player</th><th>Correct</th><th>Attempts</th><th>%</th></tr></thead><tbody>
-          {standings.map((row,index)=><tr key={row.id}><td>{index+1}</td><td><strong>{row.displayName||row.email||"Player"}</strong></td><td>{row.correct}</td><td>{row.attempts}</td><td>{row.attempts?`${row.percent.toFixed(1)}%`:"—"}</td></tr>)}
-        </tbody></table>
+        <div className="responsive-table-wrap season-total-table-wrap"><table className="table season-total-table"><thead><tr><th>#</th><th>Player</th><th>Points</th><th>Correct</th><th>Wrong</th><th>Missed</th><th>Picks</th><th>Accuracy</th><th>Part.</th></tr></thead><tbody>
+          {standings.map((row,index)=>{
+            const movement=seasonRankMovement[row.id]||0;
+            return <tr key={row.id}>
+              <td className="rank-cell"><span>{index+1}</span>{movement>0?<span className="rank-arrow up" title={`Up ${movement} place${movement===1?"":"s"} from last week`}>▲</span>:movement<0?<span className="rank-arrow down" title={`Down ${Math.abs(movement)} place${movement===-1?"":"s"} from last week`}>▼</span>:<span className="rank-arrow neutral" title="No rank change">•</span>}</td>
+              <td className="player-name-cell"><strong>{row.displayName||row.email||"Player"}</strong></td><td><strong>{row.points}</strong></td><td>{row.correct}</td><td>{row.wrong}</td><td>{row.missed}</td><td>{row.attempts}</td><td>{row.attempts?`${row.accuracy.toFixed(1)}%`:"—"}</td><td>{row.gamesPlayed?`${row.participation.toFixed(1)}%`:"—"}</td>
+            </tr>;
+          })}
+        </tbody></table></div>
       </div>
 
       <div className="card season-performance-card stack">
@@ -271,21 +332,23 @@ function StandingsInner() {
         </div>
 
         <div className="season-chart-controls">
-          <div className="player-filter-panel">
-            <label className="label">Players</label>
-            <input className="input" placeholder="Search players…" value={playerSearch} onChange={e=>setPlayerSearch(e.target.value)}/>
-            <label className="chart-player-check all-check">
-              <input type="checkbox" checked={allSelected} onChange={e=>toggleAll(e.target.checked)}/>
-              <strong>All players</strong>
-            </label>
-            <div className="player-check-list">
-              {filteredProfiles.map((p,index)=><label className="chart-player-check" key={p.id}>
-                <input type="checkbox" checked={selectedChartPlayers.includes(p.id)} onChange={e=>togglePlayer(p.id,e.target.checked)}/>
-                <span className="line-swatch" style={{"--swatch-hue":String((profiles.findIndex(x=>x.id===p.id)*137.508)%360)} as React.CSSProperties}></span>
-                <span>{p.displayName||p.email||"Player"}</span>
-              </label>)}
+          <details className="player-dropdown">
+            <summary>Players <span className="muted">{selectedChartPlayers.length}/{profiles.length} selected</span></summary>
+            <div className="player-dropdown-menu">
+              <input className="input" placeholder="Search players…" value={playerSearch} onChange={e=>setPlayerSearch(e.target.value)}/>
+              <label className="chart-player-check all-check">
+                <input type="checkbox" checked={allSelected} onChange={e=>toggleAll(e.target.checked)}/>
+                <strong>All players</strong>
+              </label>
+              <div className="player-check-list">
+                {filteredProfiles.map((p)=><label className="chart-player-check" key={p.id}>
+                  <input type="checkbox" checked={selectedChartPlayers.includes(p.id)} onChange={e=>togglePlayer(p.id,e.target.checked)}/>
+                  <span className="line-swatch" style={{"--swatch-hue":String((profiles.findIndex(x=>x.id===p.id)*137.508)%360)} as React.CSSProperties}></span>
+                  <span>{p.displayName||p.email||"Player"}</span>
+                </label>)}
+              </div>
             </div>
-          </div>
+          </details>
 
           <div className="season-chart-panel">
             {selectedChartPlayers.length

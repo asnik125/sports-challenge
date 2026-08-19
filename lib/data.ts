@@ -15,10 +15,14 @@ export async function ensureProfile(uid: string, email: string, displayName: str
       displayName,
       email,
       role: "player",
+      hidden: false,
       reminderTuesday: true,
       reminderThursday: true,
       reminderEmailEnabled: true,
+      rulesShown: false,
     });
+  } else {
+    await setDoc(ref, { displayName, email }, { merge: true });
   }
 }
 
