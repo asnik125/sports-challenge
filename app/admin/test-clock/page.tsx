@@ -7,7 +7,7 @@ import { browserTimeZone, formatLocalKickoff } from "@/lib/time";
 import { listSeasons } from "@/lib/data";
 import { collection, doc, getDocs, Timestamp, updateDoc } from "firebase/firestore";
 import { roundState } from "@/lib/testClock";
-import { TEST_TOOLS_ENABLED } from "@/lib/features";
+import { getTestToolsEnabled } from "@/lib/features";
 
 function toLocalInput(ms: number) {
   const date = new Date(ms);
@@ -16,13 +16,11 @@ function toLocalInput(ms: number) {
 }
 
 export default function TestClockPage() {
-  if (!TEST_TOOLS_ENABLED) {
-    return <RequireAuth admin><div className="card">Test tools are disabled.</div></RequireAuth>;
-  }
   return <RequireAuth admin><TestClockInner /></RequireAuth>;
 }
 
 function TestClockInner() {
+  const [featureEnabled, setFeatureEnabled] = useState<boolean | null>(null);
   const [seasons, setSeasons] = useState<any[]>([]);
   const [seasonId, setSeasonId] = useState("");
   const [rounds, setRounds] = useState<any[]>([]);
@@ -48,12 +46,21 @@ function TestClockInner() {
     }
   }
 
-  useEffect(() => { load(); }, []);
+  useEffect(() => {
+    getTestToolsEnabled().then(setFeatureEnabled).catch(() => setFeatureEnabled(false));
+  }, []);
+
+  useEffect(() => {
+    if (featureEnabled) load();
+  }, [featureEnabled]);
 
   const season = seasons.find(s => s.id === seasonId);
   const seasonRounds = useMemo(() => rounds
     .filter(r => r.seasonId === seasonId)
     .sort((a,b) => a.number-b.number), [rounds, seasonId]);
+
+  if (featureEnabled === null) return <div className="card">Loading…</div>;
+  if (!featureEnabled) return <div className="card">Test tools are disabled. Enable them from Admin.</div>;
 
   async function apply() {
     if (!seasonId || !value) return;

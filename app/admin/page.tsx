@@ -2,9 +2,21 @@
 
 import Link from "next/link";
 import { RequireAuth } from "@/components/RequireAuth";
-import { TEST_TOOLS_ENABLED } from "@/lib/features";
+import { TestToolsSetting } from "@/components/TestToolsSetting";
+import { useEffect, useState } from "react";
+import { doc, onSnapshot } from "firebase/firestore";
+import { db } from "@/lib/firebase";
 
 export default function AdminPage() {
+  const [testToolsEnabled, setTestToolsEnabled] = useState(
+    process.env.NEXT_PUBLIC_TEST_TOOLS !== "false"
+  );
+
+  useEffect(() => onSnapshot(doc(db, "settings", "app"), (snap) => {
+    const value = snap.exists() ? snap.data().testToolsEnabled : undefined;
+    if (typeof value === "boolean") setTestToolsEnabled(value);
+  }), []);
+
   return (
     <RequireAuth admin>
       <div className="stack">
@@ -12,6 +24,8 @@ export default function AdminPage() {
         <p className="muted">
           Admin mode is active. Turn it off in the header when you return to normal play.
         </p>
+
+        <TestToolsSetting />
 
         <div className="grid grid-2">
           <Link href="/admin/teams" className="card">
@@ -44,7 +58,7 @@ export default function AdminPage() {
             <p className="muted">View players and grant or remove Admin role.</p>
           </Link>
 
-          {TEST_TOOLS_ENABLED && <Link href="/admin/test-clock" className="card">
+          {testToolsEnabled && <Link href="/admin/test-clock" className="card">
             <h2>Test Clock</h2>
             <p className="muted">Move time forward or backward for TEST seasons and simulate weeks, locks and results.</p>
           </Link>}

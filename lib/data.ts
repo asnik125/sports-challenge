@@ -5,7 +5,7 @@ import {
 import { db } from "./firebase";
 import { NFL_TEAMS } from "./nflTeams";
 import { seasonNowMs } from "./testClock";
-import { TEST_TOOLS_ENABLED } from "./features";
+import { getTestToolsEnabled } from "./features";
 
 export async function ensureProfile(uid: string, email: string, displayName: string) {
   const ref = doc(db, "profiles", uid);
@@ -43,10 +43,13 @@ export async function listTeams(leagueId = "nfl") {
 }
 
 export async function listSeasons() {
-  const snap = await getDocs(collection(db, "seasons"));
+  const [snap, testToolsEnabled] = await Promise.all([
+    getDocs(collection(db, "seasons")),
+    getTestToolsEnabled(),
+  ]);
   return snap.docs
     .map(d => ({ id: d.id, ...d.data() } as any))
-    .filter(season => TEST_TOOLS_ENABLED || season.mode !== "test")
+    .filter(season => testToolsEnabled || season.mode !== "test")
     .sort((a, b) => b.year - a.year);
 }
 

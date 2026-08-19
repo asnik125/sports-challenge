@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import {
   createUserWithEmailAndPassword,
   signInWithEmailAndPassword,
+  sendPasswordResetEmail,
   updateProfile,
 } from "firebase/auth";
 import { auth } from "@/lib/firebase";
@@ -16,6 +17,7 @@ export default function LoginPage() {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
   const [message, setMessage] = useState("");
   const router = useRouter();
   const { user, loading } = useAuth();
@@ -30,6 +32,10 @@ export default function LoginPage() {
 
     try {
       if (mode === "register") {
+        if (password !== confirmPassword) {
+          setMessage("Passwords do not match.");
+          return;
+        }
         const credential = await createUserWithEmailAndPassword(auth, email, password);
         await updateProfile(credential.user, { displayName: name });
         await ensureProfile(
@@ -49,6 +55,22 @@ export default function LoginPage() {
       router.push("/picks");
     } catch (err: any) {
       setMessage(err.message ?? "Authentication failed.");
+    }
+  }
+
+  async function forgotPassword() {
+    setMessage("");
+    const targetEmail = email.trim();
+    if (!targetEmail) {
+      setMessage("Enter your email address first.");
+      return;
+    }
+
+    try {
+      await sendPasswordResetEmail(auth, targetEmail);
+      setMessage("Password reset email sent. Check your inbox and spam folder.");
+    } catch (err: any) {
+      setMessage(err.message ?? "Could not send password reset email.");
     }
   }
 
@@ -96,6 +118,30 @@ export default function LoginPage() {
           />
         </div>
 
+        {mode === "register" && (
+          <div>
+            <label className="label">Confirm password</label>
+            <input
+              className="input"
+              type="password"
+              value={confirmPassword}
+              onChange={(e) => setConfirmPassword(e.target.value)}
+              required
+              minLength={6}
+            />
+          </div>
+        )}
+
+        {mode === "login" && (
+          <button
+            type="button"
+            className="link-button"
+            onClick={forgotPassword}
+          >
+            Forgot password?
+          </button>
+        )}
+
         {message && <div className="muted">{message}</div>}
 
         <button className="btn" type="submit">
@@ -107,7 +153,11 @@ export default function LoginPage() {
 
       <button
         className="btn secondary"
-        onClick={() => setMode(mode === "login" ? "register" : "login")}
+        onClick={() => {
+          setMode(mode === "login" ? "register" : "login");
+          setMessage("");
+          setConfirmPassword("");
+        }}
       >
         {mode === "login"
           ? "Need an account? Register"
