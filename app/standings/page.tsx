@@ -1,0 +1,303 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import { RequireAuth } from "@/components/RequireAuth";
+import { db } from "@/lib/firebase";
+import { formatLocalKickoff } from "@/lib/time";
+import { pickOutcome, winnerTeamId } from "@/lib/scoring";
+import { collection, getDocs, query, where } from "firebase/firestore";
+import { listSeasons, listTeams } from "@/lib/data";
+import { materializeGame, roundState, seasonNowMs } from "@/lib/testClock";
+import { SeasonPerformanceChart, type SeasonSeries } from "@/components/SeasonPerformanceChart";
+
+export default function StandingsPage() {
+  return <RequireAuth><StandingsInner /></RequireAuth>;
+}
+
+function StandingsInner() {
+  const [profiles,setProfiles]=useState<any[]>([]);
+  const [rounds,setRounds]=useState<any[]>([]);
+  const [seasons,setSeasons]=useState<any[]>([]);
+  const [games,setGames]=useState<any[]>([]);
+  const [teams,setTeams]=useState<any[]>([]);
+  const [picks,setPicks]=useState<any[]>([]);
+  const [roundId,setRoundId]=useState("");
+  const [mode,setMode]=useState<"week"|"season">("week");
+  const [selectedPlayerId,setSelectedPlayerId]=useState("");
+  const [selectedChartPlayers,setSelectedChartPlayers]=useState<string[]>([]);
+  const [playerSearch,setPlayerSearch]=useState("");
+  const [loading,setLoading]=useState(true);
+
+  useEffect(()=>{(async()=>{
+    const [profileSnap,roundSnap,gameSnap,teamRows,seasonRows]=await Promise.all([
+      getDocs(collection(db,"profiles")),
+      getDocs(collection(db,"rounds")),
+      getDocs(collection(db,"games")),
+      listTeams("nfl"),
+      listSeasons(),
+    ]);
+
+    const profileRows=profileSnap.docs.map(d=>({id:d.id,...d.data()} as any));
+    const roundRows=roundSnap.docs.map(d=>({id:d.id,...d.data()} as any));
+    const gameRows=gameSnap.docs.map(d=>({id:d.id,...d.data()} as any));
+    const seasonById=Object.fromEntries(seasonRows.map((s:any)=>[s.id,s]));
+
+    // IMPORTANT:
+    // Firestore rules intentionally do NOT allow a player to read the whole
+    // picks collection because it may contain picks for games that have not
+    // started yet. A collection-wide query therefore fails with
+    // "Missing or insufficient permissions".
+    //
+    // Read picks only game-by-game for games whose kickoff has already passed
+    // according to that season's effective clock (real time or TEST time).
+    const readableGames=gameRows.filter((game:any)=>{
+      const season=seasonById[game.seasonId];
+      return game.startTime?.toMillis && game.startTime.toMillis()<=seasonNowMs(season);
+    });
+
+    const pickSnaps=await Promise.all(
+      readableGames.map((game:any)=>
+        getDocs(query(collection(db,"picks"),where("gameId","==",game.id)))
+      )
+    );
+
+    const pickRows=pickSnaps.flatMap(snap=>
+      snap.docs.map(d=>({id:d.id,...d.data()} as any))
+    );
+
+    setProfiles(profileRows);
+    setRounds(roundRows);
+    setGames(gameRows);
+    setPicks(pickRows);
+    setTeams(teamRows);
+    setSeasons(seasonRows);
+    setLoading(false);
+  })().catch(error=>{
+    console.error("Standings load failed:",error);
+    setLoading(false);
+  });},[]);
+
+  const seasonMap=useMemo(()=>Object.fromEntries(seasons.map(s=>[s.id,s])),[seasons]);
+
+  const availableRounds=useMemo(()=>rounds.filter(round=>{
+    const season=seasonMap[round.seasonId];
+    if(!season) return false;
+    const roundGames=games.filter(g=>g.roundId===round.id);
+    if(!roundGames.length) return false;
+    if(season.mode==="test") {
+      const now=seasonNowMs(season);
+      return !!round.testOpenAt?.toMillis && round.testOpenAt.toMillis()<=now;
+    }
+    return round.published===true;
+  }).sort((a,b)=>{
+    const ay=seasonMap[a.seasonId]?.year??0, by=seasonMap[b.seasonId]?.year??0;
+    return by-ay || b.number-a.number;
+  }),[rounds,games,seasonMap]);
+
+  useEffect(()=>{
+    if(!availableRounds.length){setRoundId("");return;}
+    if(!availableRounds.some(r=>r.id===roundId)) setRoundId(availableRounds[0].id);
+  },[availableRounds,roundId]);
+
+  const selectedRound=availableRounds.find(r=>r.id===roundId);
+  const seasonId=selectedRound?.seasonId;
+  const selectedSeason=seasonId?seasonMap[seasonId]:null;
+  const effectiveNow=seasonNowMs(selectedSeason);
+  const selectedRoundRawGames=useMemo(()=>games.filter(g=>g.roundId===roundId),[games,roundId]);
+  const selectedRoundState=selectedRound&&selectedSeason?roundState(selectedRound,selectedRoundRawGames,selectedSeason):"UPCOMING";
+
+  const visibleGames=useMemo(()=>games.filter(raw=>{
+    const inScope=mode==="week"?raw.roundId===roundId:raw.seasonId===seasonId;
+    return inScope && raw.startTime.toMillis()<=effectiveNow;
+  }).map(raw=>materializeGame(raw,seasonMap[raw.seasonId])),[games,mode,roundId,seasonId,effectiveNow,seasonMap]);
+
+  const teamMap=useMemo(()=>Object.fromEntries(teams.map(t=>[t.id,t])),[teams]);
+  const pickMap=useMemo(()=>Object.fromEntries(picks.map(p=>[`${p.userId}_${p.gameId}`,p])),[picks]);
+
+  const standings=useMemo(()=>{
+    const finalNonTie=visibleGames.filter(g=>{const w=winnerTeamId(g);return w!==undefined&&w!==null;});
+    return profiles.map(profile=>{
+      let correct=0,attempts=0;
+      for(const game of finalNonTie){
+        const pick=pickMap[`${profile.id}_${game.id}`];
+        if(!pick)continue;
+        attempts++;
+        if(pick.selectedTeamId===winnerTeamId(game))correct++;
+      }
+      return {...profile,correct,attempts,percent:attempts?(correct/attempts)*100:0};
+    }).sort((a,b)=>b.correct-a.correct||b.percent-a.percent||String(a.displayName).localeCompare(String(b.displayName)));
+  },[profiles,visibleGames,pickMap]);
+
+  useEffect(()=>{
+    if(!standings.length){setSelectedPlayerId("");return;}
+    if(!standings.some(p=>p.id===selectedPlayerId)) setSelectedPlayerId(standings[0].id);
+  },[standings,selectedPlayerId]);
+
+  useEffect(()=>{
+    if(!profiles.length)return;
+    setSelectedChartPlayers(current=>{
+      const valid=current.filter(id=>profiles.some(p=>p.id===id));
+      return valid.length ? valid : profiles.map(p=>p.id);
+    });
+  },[profiles]);
+
+  const selectedPlayer=profiles.find(p=>p.id===selectedPlayerId);
+  const playerWeekGames=useMemo(()=>selectedRoundRawGames
+    .map(raw=>materializeGame(raw,selectedSeason))
+    .sort((a,b)=>a.startTime.toMillis()-b.startTime.toMillis()),[selectedRoundRawGames,selectedSeason]);
+
+  const seasonSeries=useMemo<SeasonSeries[]>(()=>{
+    if(!seasonId || !selectedSeason)return [];
+    const seasonRounds=rounds.filter(r=>r.seasonId===seasonId).sort((a,b)=>a.number-b.number);
+
+    return profiles
+      .filter(profile=>selectedChartPlayers.includes(profile.id))
+      .map(profile=>{
+        const points=Array.from({length:18},(_,index)=>{
+          const week=index+1;
+          const round=seasonRounds.find(r=>r.number===week);
+          if(!round) return {week,correct:null,missed:false,future:true};
+
+          const rawRoundGames=games.filter(g=>g.roundId===round.id);
+          if(!rawRoundGames.length) return {week,correct:null,missed:false,future:true};
+
+          const state=roundState(round,rawRoundGames,selectedSeason);
+          if(state!=="COMPLETED") return {week,correct:null,missed:false,future:true};
+
+          const materialized=rawRoundGames.map(g=>materializeGame(g,selectedSeason));
+          const scorable=materialized.filter(g=>{
+            const winner=winnerTeamId(g);
+            return winner!==undefined && winner!==null;
+          });
+
+          let correct=0,attempts=0;
+          for(const game of scorable){
+            const pick=pickMap[`${profile.id}_${game.id}`];
+            if(!pick)continue;
+            attempts++;
+            if(pick.selectedTeamId===winnerTeamId(game))correct++;
+          }
+
+          if(attempts===0) return {week,correct:null,missed:true,future:false};
+          return {week,correct,missed:false,future:false};
+        });
+
+        return {
+          id:profile.id,
+          name:profile.displayName||profile.email||"Player",
+          points,
+        };
+      });
+  },[seasonId,selectedSeason,rounds,games,profiles,selectedChartPlayers,pickMap]);
+
+  const filteredProfiles=useMemo(()=>{
+    const q=playerSearch.trim().toLowerCase();
+    if(!q)return profiles;
+    return profiles.filter(p=>String(p.displayName||p.email||"").toLowerCase().includes(q));
+  },[profiles,playerSearch]);
+
+  const allSelected=profiles.length>0 && selectedChartPlayers.length===profiles.length;
+
+  function toggleAll(checked:boolean){
+    setSelectedChartPlayers(checked?profiles.map(p=>p.id):[]);
+  }
+
+  function togglePlayer(id:string,checked:boolean){
+    setSelectedChartPlayers(current=>checked?[...new Set([...current,id])]:current.filter(x=>x!==id));
+  }
+
+  if(loading)return <div className="card">Loading…</div>;
+  if(!availableRounds.length)return <div className="card muted">No available weeks yet.</div>;
+
+  return <div className="stack">
+    <div className="row">
+      <h1 style={{margin:0}}>Standings</h1>
+      <div className="segmented">
+        <button className={mode==="week"?"segment active":"segment"} onClick={()=>setMode("week")}>Week</button>
+        <button className={mode==="season"?"segment active":"segment"} onClick={()=>setMode("season")}>Season</button>
+      </div>
+      <select className="input" style={{maxWidth:320}} value={roundId} onChange={e=>setRoundId(e.target.value)}>
+        {availableRounds.map(r=><option key={r.id} value={r.id}>{seasonMap[r.seasonId]?.year?`${seasonMap[r.seasonId].year} · `:""}{r.name}{seasonMap[r.seasonId]?.mode==="test"?" · TEST":""}</option>)}
+      </select>
+    </div>
+
+    {selectedSeason?.mode==="test"&&<div className="card test-clock-banner"><strong>TEST TIME:</strong> {formatLocalKickoff(effectiveNow)} · Week state: <strong>{selectedRoundState}</strong></div>}
+
+    {mode==="week"&&<>
+      <div className="card">
+        <h2>{selectedSeason?.year||""} {selectedRound?.name||"Week"}</h2>
+        <table className="table"><thead><tr><th>#</th><th>Player</th><th>Correct</th><th>Attempts</th><th>%</th></tr></thead><tbody>
+          {standings.map((row,index)=><tr key={row.id}><td>{index+1}</td><td><button className="link-button" onClick={()=>setSelectedPlayerId(row.id)}><strong>{row.displayName||row.email||"Player"}</strong></button></td><td>{row.correct}</td><td>{row.attempts}</td><td>{row.attempts?`${row.percent.toFixed(1)}%`:"—"}</td></tr>)}
+        </tbody></table>
+      </div>
+
+      <div className="card stack">
+        <div className="row between">
+          <div><h2 style={{marginBottom:4}}>Player week details</h2><div className="muted">Choose a player from the standings or from this list.</div></div>
+          <select className="input" style={{maxWidth:260}} value={selectedPlayerId} onChange={e=>setSelectedPlayerId(e.target.value)}>
+            {standings.map(p=><option key={p.id} value={p.id}>{p.displayName||p.email||"Player"}</option>)}
+          </select>
+        </div>
+
+        {selectedRoundState!=="COMPLETED" ? <div className="muted">Player picks are unavailable while this week is active. They become available after the week is completed.</div> : <>
+          <div><strong>{selectedPlayer?.displayName||selectedPlayer?.email||"Player"}</strong> · {selectedRound?.name}</div>
+          <table className="table"><thead><tr><th>Game</th><th>Pick</th><th>Final</th><th>Result</th></tr></thead><tbody>
+            {playerWeekGames.map(game=>{
+              const away=teamMap[game.awayTeamId],home=teamMap[game.homeTeamId];
+              const pick=pickMap[`${selectedPlayerId}_${game.id}`];
+              const picked=pick?teamMap[pick.selectedTeamId]:null;
+              const outcome=pickOutcome(game,pick?.selectedTeamId);
+              return <tr key={game.id}><td>{away?.name||game.awayTeamId} @ {home?.name||game.homeTeamId}</td><td>{picked?.name||"No pick"}</td><td>{game.status==="final"?`${away?.abbreviation||"AWAY"} ${game.awayScore} — ${home?.abbreviation||"HOME"} ${game.homeScore}`:"—"}</td><td>
+                {outcome==="correct"&&<span className="status-correct">✓ Correct</span>}{outcome==="wrong"&&<span className="status-wrong">✕ Wrong</span>}{outcome==="tie"&&<span className="muted">Tie — not counted</span>}{outcome==="missing"&&<span className="muted">No pick</span>}{outcome==="pending"&&<span className="muted">Pending</span>}
+              </td></tr>;
+            })}
+          </tbody></table>
+        </>}
+      </div>
+    </>}
+
+    {mode==="season"&&<div className="season-dashboard">
+      <div className="card season-standings-card">
+        <h2>{selectedSeason?.year||""} Season total</h2>
+        <table className="table"><thead><tr><th>#</th><th>Player</th><th>Correct</th><th>Attempts</th><th>%</th></tr></thead><tbody>
+          {standings.map((row,index)=><tr key={row.id}><td>{index+1}</td><td><strong>{row.displayName||row.email||"Player"}</strong></td><td>{row.correct}</td><td>{row.attempts}</td><td>{row.attempts?`${row.percent.toFixed(1)}%`:"—"}</td></tr>)}
+        </tbody></table>
+      </div>
+
+      <div className="card season-performance-card stack">
+        <div>
+          <h2 style={{marginBottom:4}}>Season performance</h2>
+          <div className="muted">18 weeks across · 0–16 correct picks vertically. The chart fills as the season progresses.</div>
+        </div>
+
+        <div className="season-chart-controls">
+          <div className="player-filter-panel">
+            <label className="label">Players</label>
+            <input className="input" placeholder="Search players…" value={playerSearch} onChange={e=>setPlayerSearch(e.target.value)}/>
+            <label className="chart-player-check all-check">
+              <input type="checkbox" checked={allSelected} onChange={e=>toggleAll(e.target.checked)}/>
+              <strong>All players</strong>
+            </label>
+            <div className="player-check-list">
+              {filteredProfiles.map((p,index)=><label className="chart-player-check" key={p.id}>
+                <input type="checkbox" checked={selectedChartPlayers.includes(p.id)} onChange={e=>togglePlayer(p.id,e.target.checked)}/>
+                <span className="line-swatch" style={{"--swatch-hue":String((profiles.findIndex(x=>x.id===p.id)*137.508)%360)} as React.CSSProperties}></span>
+                <span>{p.displayName||p.email||"Player"}</span>
+              </label>)}
+            </div>
+          </div>
+
+          <div className="season-chart-panel">
+            {selectedChartPlayers.length
+              ? <SeasonPerformanceChart series={seasonSeries} totalWeeks={18} maxCorrect={16}/>
+              : <div className="muted chart-empty">Select at least one player to display the chart.</div>}
+          </div>
+        </div>
+
+        <div className="muted">
+          A completed week with no submitted picks is marked as Missed. Future weeks remain empty.
+        </div>
+      </div>
+    </div>}
+  </div>;
+}

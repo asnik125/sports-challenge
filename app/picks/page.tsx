@@ -1,0 +1,124 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import { RequireAuth } from "@/components/RequireAuth";
+import { useAuth } from "@/components/AuthProvider";
+import {
+  getUserPicks,
+  listGames,
+  listPublishedRounds,
+  listSeasons,
+  listTeams,
+  savePick,
+} from "@/lib/data";
+import { browserTimeZone, formatLocalKickoff } from "@/lib/time";
+import { pickOutcome } from "@/lib/scoring";
+import { materializeGame, seasonNowMs } from "@/lib/testClock";
+
+export default function PicksPage() {
+  return <RequireAuth><PicksInner /></RequireAuth>;
+}
+
+function PicksInner() {
+  const { user } = useAuth();
+  const [rounds, setRounds] = useState<any[]>([]);
+  const [seasons, setSeasons] = useState<any[]>([]);
+  const [roundId, setRoundId] = useState("");
+  const [games, setGames] = useState<any[]>([]);
+  const [teams, setTeams] = useState<any[]>([]);
+  const [picks, setPicks] = useState<Record<string, string>>({});
+  const [msg, setMsg] = useState("");
+  const [, setTick] = useState(Date.now());
+
+  useEffect(() => {
+    (async () => {
+      const [rs, ss, ts] = await Promise.all([
+        listPublishedRounds(), listSeasons(), listTeams("nfl")
+      ]);
+      setRounds(rs); setSeasons(ss); setTeams(ts);
+      if (rs[0]) setRoundId(rs[0].id);
+    })();
+  }, []);
+
+  useEffect(() => {
+    if (!roundId || !user) return;
+    (async () => {
+      const [gs, ps] = await Promise.all([
+        listGames(roundId), getUserPicks(user.uid, roundId)
+      ]);
+      setGames(gs);
+      setPicks(Object.fromEntries(ps.map((p:any)=>[p.gameId,p.selectedTeamId])));
+    })();
+  }, [roundId,user]);
+
+  useEffect(() => {
+    const timer=window.setInterval(()=>setTick(Date.now()),30000);
+    return ()=>window.clearInterval(timer);
+  },[]);
+
+  const teamMap=useMemo(()=>Object.fromEntries(teams.map(t=>[t.id,t])),[teams]);
+  const seasonMap=useMemo(()=>Object.fromEntries(seasons.map(s=>[s.id,s])),[seasons]);
+  const selectedRound=rounds.find(r=>r.id===roundId);
+  const selectedSeason=selectedRound ? seasonMap[selectedRound.seasonId] : null;
+  const effectiveNow=seasonNowMs(selectedSeason);
+
+  async function choose(game:any, teamId:string) {
+    if(!user) return;
+    setMsg("");
+    try {
+      await savePick({userId:user.uid,gameId:game.id,roundId:game.roundId,seasonId:game.seasonId,selectedTeamId:teamId});
+      setPicks(p=>({...p,[game.id]:teamId}));
+    } catch(e:any) { setMsg(e.message); }
+  }
+
+  return <div className="stack">
+    <div className="row">
+      <h1 style={{margin:0}}>Picks</h1>
+      <select className="input" style={{maxWidth:320}} value={roundId} onChange={e=>setRoundId(e.target.value)}>
+        {rounds.map(r=><option key={r.id} value={r.id}>{seasonMap[r.seasonId]?.year ? `${seasonMap[r.seasonId].year} · ` : ""}{r.name}{seasonMap[r.seasonId]?.mode==="test" ? " · TEST" : ""}</option>)}
+      </select>
+    </div>
+
+    <div className="muted">
+      Kickoff times are shown in your local timezone: <strong>{browserTimeZone()}</strong>.
+      {selectedSeason?.mode === "test" ? <> TEST clock: <strong>{formatLocalKickoff(effectiveNow)}</strong>.</> : <> Picks lock at the same real-world moment for every player.</>}
+    </div>
+
+    {msg && <div className="card">{msg}</div>}
+    {!games.length && <div className="card muted">No available games yet.</div>}
+
+    {games.map(rawGame=>{
+      const game=materializeGame(rawGame, selectedSeason);
+      const away=teamMap[game.awayTeamId], home=teamMap[game.homeTeamId];
+      const locked=effectiveNow>=game.startTime.toMillis();
+      const selectedTeamId=picks[game.id];
+      const outcome=pickOutcome(game,selectedTeamId);
+
+      return <div className="card stack" key={game.id}>
+        <div className="row">
+          <b>{formatLocalKickoff(game.startTime.toMillis())}</b>
+          <span className={"badge "+(locked?"live":"")}>{locked?"LOCKED":"OPEN"}</span>
+          {game.status==="final" && <span className="badge success">FINAL</span>}
+        </div>
+
+        <div className="grid grid-2">
+          {[away,home].map(team=>team && <button key={team.id}
+            className={"team-pick "+(selectedTeamId===team.id?"selected ":"")+(locked&&selectedTeamId!==team.id?"locked-unselected":"")+(locked&&selectedTeamId===team.id?"locked-selected":"")}
+            disabled={locked}
+            onClick={()=>choose(game,team.id)}>
+            <img className="logo" src={team.logoUrl} alt=""/>
+            <span><b>{team.name}</b><br/><span className="muted">{team.abbreviation}{locked&&selectedTeamId===team.id?" · YOUR PICK ✓":""}</span></span>
+          </button>)}
+        </div>
+
+        {game.status==="final" && <div className="row between">
+          <div className="score">{away?.abbreviation} {game.awayScore} — {home?.abbreviation} {game.homeScore}</div>
+          {outcome==="correct" && <span className="badge success">YOUR PICK: CORRECT ✓</span>}
+          {outcome==="wrong" && <span className="badge live">YOUR PICK: WRONG ✕</span>}
+          {outcome==="tie" && <span className="badge">TIE · NOT COUNTED</span>}
+          {outcome==="missing" && <span className="badge">NO PICK</span>}
+        </div>}
+      </div>;
+    })}
+  </div>;
+}

@@ -1,0 +1,114 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return signedIn()
+        && exists(/databases/$(database)/documents/profiles/$(request.auth.uid))
+        && get(/databases/$(database)/documents/profiles/$(request.auth.uid)).data.role == "admin";
+    }
+
+    function gameDoc(gameId) {
+      return get(/databases/$(database)/documents/games/$(gameId));
+    }
+
+    function seasonDocForGame(gameId) {
+      return get(/databases/$(database)/documents/seasons/$(gameDoc(gameId).data.seasonId));
+    }
+
+    function effectiveNowForGame(gameId) {
+      let season = seasonDocForGame(gameId);
+      return season.data.mode == "test" && season.data.testNow != null
+        ? season.data.testNow
+        : request.time;
+    }
+
+    function testRoundIsOpen(gameId) {
+      let game = gameDoc(gameId);
+      let season = seasonDocForGame(gameId);
+      let round = get(/databases/$(database)/documents/rounds/$(game.data.roundId));
+      return season.data.mode != "test"
+        || (
+          season.data.testNow != null
+          && round.data.testOpenAt != null
+          && season.data.testNow >= round.data.testOpenAt
+        );
+    }
+
+    function gameHasStarted(gameId) {
+      return effectiveNowForGame(gameId) >= gameDoc(gameId).data.startTime;
+    }
+
+    match /profiles/{uid} {
+      allow read: if signedIn();
+      allow create: if signedIn()
+        && request.auth.uid == uid
+        && request.resource.data.role == "player";
+      allow update: if isAdmin() || (
+        signedIn()
+        && request.auth.uid == uid
+        && request.resource.data.role == resource.data.role
+      );
+      allow delete: if isAdmin();
+    }
+
+
+    match /settings/{id} {
+      allow read: if signedIn();
+      allow write: if isAdmin();
+    }
+
+    match /leagues/{id} {
+      allow read: if signedIn();
+      allow write: if isAdmin();
+    }
+
+    match /teams/{id} {
+      allow read: if signedIn();
+      allow write: if isAdmin();
+    }
+
+    match /seasons/{id} {
+      allow read: if signedIn();
+      allow write: if isAdmin();
+    }
+
+    match /rounds/{id} {
+      allow read: if signedIn();
+      allow write: if isAdmin();
+    }
+
+    match /games/{gameId} {
+      allow read: if signedIn();
+      allow write: if isAdmin();
+    }
+
+    match /picks/{pickId} {
+      allow read: if signedIn() && (
+        resource.data.userId == request.auth.uid
+        || gameHasStarted(resource.data.gameId)
+      );
+
+      allow delete: if false;
+
+      allow create: if signedIn()
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.gameId is string
+        && exists(/databases/$(database)/documents/games/$(request.resource.data.gameId))
+        && testRoundIsOpen(request.resource.data.gameId)
+        && !gameHasStarted(request.resource.data.gameId);
+
+      allow update: if signedIn()
+        && resource.data.userId == request.auth.uid
+        && request.resource.data.userId == resource.data.userId
+        && request.resource.data.gameId == resource.data.gameId
+        && testRoundIsOpen(resource.data.gameId)
+        && !gameHasStarted(resource.data.gameId);
+    }
+  }
+}
