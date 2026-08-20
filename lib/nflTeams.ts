@@ -20,6 +20,7 @@ export const NFL_TEAMS = [
   leagueId: "nfl",
   name,
   abbreviation,
-  logoUrl: `https://a.espncdn.com/i/teamlogos/nfl/500/${slug}.png`,
+  // Logos are bundled with the app so Picks never depends on a third-party CDN at runtime.
+  logoUrl: `/team-logos/nfl/${slug}.png`,
   active: true
 }));

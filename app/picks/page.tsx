@@ -64,11 +64,33 @@ function PicksInner() {
 
   async function choose(game:any, teamId:string) {
     if(!user) return;
+    if(picks[game.id] === teamId) return;
+
+    const previousTeamId = picks[game.id];
     setMsg("");
+
+    // Optimistic UI: show the player's choice immediately while Firestore saves
+    // in the background. Security Rules still enforce week-open and kickoff locks.
+    setPicks(p=>({...p,[game.id]:teamId}));
+
     try {
       await savePick({userId:user.uid,gameId:game.id,roundId:game.roundId,seasonId:game.seasonId,selectedTeamId:teamId});
-      setPicks(p=>({...p,[game.id]:teamId}));
-    } catch(e:any) { setMsg(e.message); }
+    } catch(e:any) {
+      // Roll back only if this failed request is still the visible choice. If the
+      // player clicked another team meanwhile, do not overwrite the newer choice.
+      setPicks(p=>{
+        if(p[game.id] !== teamId) return p;
+        const next = {...p};
+        if(previousTeamId) next[game.id] = previousTeamId;
+        else delete next[game.id];
+        return next;
+      });
+
+      const code = e?.code || "";
+      setMsg(code === "permission-denied"
+        ? "This game is already locked or this week is not open."
+        : (e?.message || "Could not save this pick."));
+    }
   }
 
   return <div className="stack">

@@ -4,7 +4,6 @@ import {
 } from "firebase/firestore";
 import { db } from "./firebase";
 import { NFL_TEAMS } from "./nflTeams";
-import { seasonNowMs } from "./testClock";
 import { getTestToolsEnabled } from "./features";
 
 export async function ensureProfile(uid: string, email: string, displayName: string) {
@@ -96,29 +95,9 @@ export async function listGames(roundId: string) {
 export async function savePick(params: {
   userId: string; gameId: string; roundId: string; seasonId: string; selectedTeamId: string;
 }) {
-  const [gameSnap, seasonSnap, roundSnap] = await Promise.all([
-    getDoc(doc(db, "games", params.gameId)),
-    getDoc(doc(db, "seasons", params.seasonId)),
-    getDoc(doc(db, "rounds", params.roundId)),
-  ]);
-
-  if (!gameSnap.exists()) throw new Error("Game not found");
-  if (!seasonSnap.exists()) throw new Error("Season not found");
-  if (!roundSnap.exists()) throw new Error("Week not found");
-
-  const game = gameSnap.data() as any;
-  const season = seasonSnap.data() as any;
-  const round = roundSnap.data() as any;
-  const nowMs = seasonNowMs(season);
-  const startMs = game.startTime?.toMillis?.() ?? 0;
-
-  if (season.mode === "test") {
-    const openMs = round.testOpenAt?.toMillis?.() ?? Number.POSITIVE_INFINITY;
-    if (nowMs < openMs) throw new Error("This test week is not open yet.");
-  }
-
-  if (nowMs >= startMs) throw new Error("This game is already locked.");
-
+  // Firestore Security Rules are the source of truth for week-open and kickoff-lock
+  // validation. Avoid extra game/season/round reads on every click so saving a pick
+  // requires only the write itself.
   const pickId = `${params.userId}_${params.gameId}`;
   await setDoc(doc(db, "picks", pickId), {
     ...params,
