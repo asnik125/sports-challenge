@@ -17,6 +17,7 @@ function normalizeTeamAbbreviation(abbreviation: string) {
   const value = abbreviation.toUpperCase();
 
   if (value === "LA") return "LAR";
+  if (value === "WAS") return "WSH";
 
   return value;
 }
