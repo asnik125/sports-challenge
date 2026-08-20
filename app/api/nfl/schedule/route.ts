@@ -1,79 +1,174 @@
 import { NextRequest, NextResponse } from "next/server";
 
-type Competitor = {
-  homeAway?: "home" | "away";
-  score?: string;
-  team?: { abbreviation?: string; displayName?: string };
+type NflverseRow = {
+  game_id: string;
+  season: string;
+  game_type: string;
+  week: string;
+  gameday: string;
+  gametime: string;
+  away_team: string;
+  home_team: string;
+  away_score: string;
+  home_score: string;
 };
 
-type Competition = {
-  date?: string;
-  competitors?: Competitor[];
-  status?: { type?: { completed?: boolean; name?: string; state?: string } };
-};
+function normalizeTeamAbbreviation(abbreviation: string) {
+  const value = abbreviation.toUpperCase();
 
-type EspnEvent = {
-  id?: string;
-  date?: string;
-  competitions?: Competition[];
-};
+  if (value === "LA") return "LAR";
+
+  return value;
+}
 
 function asInt(value: string | null, fallback: number) {
   const parsed = Number(value);
   return Number.isInteger(parsed) ? parsed : fallback;
 }
 
+function parseCsvLine(line: string) {
+  const result: string[] = [];
+  let current = "";
+  let quoted = false;
+
+  for (let i = 0; i < line.length; i++) {
+    const char = line[i];
+
+    if (char === '"') {
+      if (quoted && line[i + 1] === '"') {
+        current += '"';
+        i++;
+      } else {
+        quoted = !quoted;
+      }
+    } else if (char === "," && !quoted) {
+      result.push(current);
+      current = "";
+    } else {
+      current += char;
+    }
+  }
+
+  result.push(current);
+  return result;
+}
+
+function parseCsv(text: string): NflverseRow[] {
+  const lines = text.trim().split(/\r?\n/);
+  if (lines.length < 2) return [];
+
+  const headers = parseCsvLine(lines[0]);
+
+  return lines.slice(1).map(line => {
+    const values = parseCsvLine(line);
+    const row: Record<string, string> = {};
+
+    headers.forEach((header, index) => {
+      row[header] = values[index] ?? "";
+    });
+
+    return row as NflverseRow;
+  });
+}
+
+function toIsoKickoff(gameday: string, gametime: string) {
+  if (!gameday || !gametime) return null;
+
+  // nflverse gametime is Eastern Time.
+  // We let Date parse an explicit ET offset depending on the NFL season months.
+  const month = Number(gameday.slice(5, 7));
+
+  // NFL regular season Sep-Oct is EDT, Nov-Jan is EST.
+  const offset = month >= 11 || month <= 2 ? "-05:00" : "-04:00";
+
+  return new Date(`${gameday}T${gametime}:00${offset}`).toISOString();
+}
+
 export async function GET(request: NextRequest) {
-  const year = asInt(request.nextUrl.searchParams.get("year"), new Date().getFullYear());
+  const year = asInt(
+    request.nextUrl.searchParams.get("year"),
+    new Date().getFullYear()
+  );
   const week = asInt(request.nextUrl.searchParams.get("week"), 1);
 
   if (year < 2000 || year > 2100 || week < 1 || week > 18) {
-    return NextResponse.json({ error: "Invalid NFL season year or week." }, { status: 400 });
+    return NextResponse.json(
+      { error: "Invalid NFL season year or week." },
+      { status: 400 }
+    );
   }
 
-  const url = `https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard?dates=${year}&seasontype=2&week=${week}`;
+  const url =
+    "https://raw.githubusercontent.com/nflverse/nfldata/master/data/games.csv";
 
   try {
     const response = await fetch(url, {
-      headers: { Accept: "application/json", "User-Agent": "Sports-Challenge/0.3.1" },
+      headers: {
+        Accept: "text/csv",
+      },
       cache: "no-store",
     });
 
     if (!response.ok) {
-      return NextResponse.json({ error: `Schedule provider returned ${response.status}.` }, { status: 502 });
+      return NextResponse.json(
+        { error: `Schedule provider returned ${response.status}.` },
+        { status: 502 }
+      );
     }
 
-    const payload = await response.json();
-    const events: EspnEvent[] = Array.isArray(payload?.events) ? payload.events : [];
+    const csv = await response.text();
+    const rows = parseCsv(csv);
 
-    const games = events.map((event) => {
-      const competition = event.competitions?.[0];
-      const away = competition?.competitors?.find(c => c.homeAway === "away");
-      const home = competition?.competitors?.find(c => c.homeAway === "home");
-      const startTime = competition?.date || event.date;
-      if (!event.id || !startTime || !away?.team?.abbreviation || !home?.team?.abbreviation) return null;
+    const games = rows
+      .filter(
+        row =>
+          Number(row.season) === year &&
+          row.game_type === "REG" &&
+          Number(row.week) === week
+      )
+      .map(row => {
+        const startTime = toIsoKickoff(row.gameday, row.gametime);
+        if (!startTime || !row.game_id || !row.away_team || !row.home_team) {
+          return null;
+        }
 
-      const completed = competition?.status?.type?.completed === true;
-      const awayScore = completed && away.score !== undefined ? Number(away.score) : null;
-      const homeScore = completed && home.score !== undefined ? Number(home.score) : null;
+        const awayScore =
+          row.away_score !== "" ? Number(row.away_score) : null;
 
-      return {
-        source: "espn",
-        sourceEventId: event.id,
-        awayAbbreviation: away.team.abbreviation.toUpperCase(),
-        awayName: away.team.displayName || away.team.abbreviation,
-        homeAbbreviation: home.team.abbreviation.toUpperCase(),
-        homeName: home.team.displayName || home.team.abbreviation,
-        startTime,
-        historicalFinal: completed,
-        historicalAwayScore: Number.isFinite(awayScore) ? awayScore : null,
-        historicalHomeScore: Number.isFinite(homeScore) ? homeScore : null,
-      };
-    }).filter(Boolean);
+        const homeScore =
+          row.home_score !== "" ? Number(row.home_score) : null;
 
-    return NextResponse.json({ league: "NFL", year, week, games });
+        const completed =
+          Number.isFinite(awayScore) && Number.isFinite(homeScore);
+
+        return {
+          source: "nflverse",
+          sourceEventId: row.game_id,
+          awayAbbreviation: normalizeTeamAbbreviation(row.away_team),
+          awayName: normalizeTeamAbbreviation(row.away_team),
+          homeAbbreviation: normalizeTeamAbbreviation(row.home_team),
+          homeName: normalizeTeamAbbreviation(row.home_team),
+          startTime,
+          historicalFinal: completed,
+          historicalAwayScore: completed ? awayScore : null,
+          historicalHomeScore: completed ? homeScore : null,
+        };
+      })
+      .filter(Boolean);
+
+    return NextResponse.json({
+      league: "NFL",
+      provider: "nflverse",
+      year,
+      week,
+      games,
+    });
   } catch (error) {
     console.error("NFL schedule provider failed:", error);
-    return NextResponse.json({ error: "Could not load NFL schedule." }, { status: 502 });
+
+    return NextResponse.json(
+      { error: "Could not load NFL schedule." },
+      { status: 502 }
+    );
   }
 }
