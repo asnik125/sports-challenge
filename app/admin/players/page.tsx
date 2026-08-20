@@ -13,6 +13,7 @@ import { db } from "@/lib/firebase";
   role?: "player" | "admin";
   reminderEmailEnabled?: boolean;
   hidden?: boolean;
+  deleted?: boolean;
 };
 
 export default function PlayersPage() {
@@ -43,7 +44,7 @@ function PlayersInner() {
   }, []);
 
   const admins = useMemo(
-    () => profiles.filter(p => p.role === "admin"),
+    () => profiles.filter(p => p.role === "admin" && !p.deleted),
     [profiles]
   );
 
@@ -51,7 +52,7 @@ function PlayersInner() {
     const q = search.trim().toLowerCase();
     if (!q) return profiles;
     return profiles.filter(p =>
-      `${p.displayName || ""} ${p.email || ""} ${p.role || "player"} ${p.hidden ? "hidden" : "visible"}`
+      `${p.displayName || ""} ${p.email || ""} ${p.role || "player"} ${p.hidden ? "hidden" : "visible"} ${p.deleted ? "deleted" : ""}`
         .toLowerCase()
         .includes(q)
     );
@@ -224,6 +225,7 @@ function PlayersInner() {
                 const self = profile.id === user?.uid;
                 const removingLastAdmin = role === "admin" && admins.length <= 1;
                 const disabled = busyId === profile.id;
+                const deleted = profile.deleted === true;
 
                 return (
                   <tr key={profile.id}>
@@ -231,10 +233,10 @@ function PlayersInner() {
                       <strong>{profile.displayName || "—"}</strong>
                       {self && <span className="badge" style={{ marginLeft: 8 }}>You</span>}
                     </td>
-                    <td>{profile.email || "—"}</td>
+                    <td>{deleted ? "—" : (profile.email || "—")}</td>
                     <td>
                       <span className={role === "admin" ? "badge admin-role-badge" : "badge"}>
-                        {role === "admin" ? "Admin" : "Player"}
+                        {deleted ? "Deleted" : (role === "admin" ? "Admin" : "Player")}
                       </span>
                     </td>
                     <td>
@@ -245,6 +247,7 @@ function PlayersInner() {
                     <td>{profile.reminderEmailEnabled === false ? "Off" : "On"}</td>
                     <td>
                       <div className="row player-actions">
+                        {deleted ? <span className="muted">Historical record</span> : <>
                         {role === "admin" ? (
                           <button
                             className="btn secondary"
@@ -281,6 +284,7 @@ function PlayersInner() {
                         >
                           Delete
                         </button>
+                        </>}
                       </div>
                     </td>
                   </tr>

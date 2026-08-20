@@ -8,11 +8,13 @@ import {
   updatePassword,
   updateProfile,
   verifyBeforeUpdateEmail,
+  signOut,
 } from "firebase/auth";
 import { RequireAuth } from "@/components/RequireAuth";
 import { useAuth } from "@/components/AuthProvider";
-import { db } from "@/lib/firebase";
+import { auth, db } from "@/lib/firebase";
 import { browserTimeZone } from "@/lib/time";
+import { useRouter } from "next/navigation";
 
 export default function ProfilePage() {
   return <RequireAuth><ProfileInner /></RequireAuth>;
@@ -20,6 +22,7 @@ export default function ProfilePage() {
 
 function ProfileInner() {
   const { user, role } = useAuth();
+  const router = useRouter();
   const [emailEnabled, setEmailEnabled] = useState(true);
   const [saved, setSaved] = useState("");
   const [loading, setLoading] = useState(true);
@@ -32,6 +35,8 @@ function ProfileInner() {
   const [accountMessage, setAccountMessage] = useState("");
   const [accountMessageIsError, setAccountMessageIsError] = useState(false);
   const [accountBusy, setAccountBusy] = useState(false);
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [deleteMessage, setDeleteMessage] = useState("");
 
   useEffect(() => {
     (async () => {
@@ -178,6 +183,39 @@ function ProfileInner() {
     }
   }
 
+
+  async function deleteMyAccount() {
+    if (!user || role === "admin") return;
+
+    const confirmation = window.prompt(
+      "Delete your Sports Challenge account? You will no longer be able to sign in. Your historical picks and statistics will remain, but your name and email will be replaced with Deleted player.\n\nType DELETE to confirm."
+    );
+    if (confirmation !== "DELETE") return;
+
+    setDeleteBusy(true);
+    setDeleteMessage("");
+    try {
+      const token = await user.getIdToken();
+      const response = await fetch("/api/account/delete", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ action: "delete" }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result?.error || "Could not delete account.");
+
+      await signOut(auth);
+      router.replace("/");
+    } catch (error: any) {
+      console.error(error);
+      setDeleteMessage(error?.message || "Could not delete account.");
+      setDeleteBusy(false);
+    }
+  }
+
   return (
     <div className="stack">
       <div className="card stack">
@@ -279,6 +317,21 @@ function ProfileInner() {
           </div>
         </>}
       </div>
+
+      {role !== "admin" && <div className="card stack">
+        <div>
+          <h2 style={{marginBottom:4}}>Leave Sports Challenge</h2>
+          <p className="muted" style={{margin:0}}>
+            Delete your account at any time. You will lose access immediately, but your historical picks and statistics stay in the tournament under the name <strong>Deleted player</strong>.
+          </p>
+        </div>
+        <div className="row">
+          <button className="btn danger" onClick={deleteMyAccount} disabled={deleteBusy}>
+            {deleteBusy ? "Deleting…" : "Delete my account"}
+          </button>
+          {deleteMessage && <span className="account-message error">{deleteMessage}</span>}
+        </div>
+      </div>}
     </div>
   );
 }

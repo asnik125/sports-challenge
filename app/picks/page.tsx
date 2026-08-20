@@ -61,6 +61,9 @@ function PicksInner() {
   const selectedRound=rounds.find(r=>r.id===roundId);
   const selectedSeason=selectedRound ? seasonMap[selectedRound.seasonId] : null;
   const effectiveNow=seasonNowMs(selectedSeason);
+  const selectedPickCount=games.reduce((count,game)=>count+(picks[game.id]?1:0),0);
+  const missingPickCount=Math.max(0,games.length-selectedPickCount);
+  const picksComplete=games.length>0 && missingPickCount===0;
 
   async function choose(game:any, teamId:string) {
     if(!user) return;
@@ -105,6 +108,12 @@ function PicksInner() {
       Kickoff times are shown in your local timezone: <strong>{browserTimeZone()}</strong>.
       {selectedSeason?.mode === "test" ? <> TEST clock: <strong>{formatLocalKickoff(effectiveNow)}</strong>.</> : <> Picks lock at the same real-world moment for every player.</>}
     </div>
+
+    {games.length>0 && <div>
+      <span className={"badge "+(picksComplete?"success":"live")}>
+        Picks: {selectedPickCount} / {games.length} · {picksComplete?"Complete":`${missingPickCount} missing`}
+      </span>
+    </div>}
 
     {msg && <div className="card">{msg}</div>}
     {!games.length && <div className="card muted">No available games yet.</div>}
