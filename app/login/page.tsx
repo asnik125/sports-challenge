@@ -6,6 +6,7 @@ import {
   signInWithEmailAndPassword,
   sendPasswordResetEmail,
   updateProfile,
+  signOut,
 } from "firebase/auth";
 import { doc, getDoc } from "firebase/firestore";
 import { auth, db } from "@/lib/firebase";
@@ -26,22 +27,33 @@ export default function LoginPage() {
 
   async function destinationForUser(uid: string) {
     const snap = await getDoc(doc(db, "profiles", uid));
+    if (!snap.exists()) return null;
     // Only profiles explicitly created with rulesShown:false are in onboarding.
     // Existing profiles without the field continue to Picks normally.
-    return snap.exists() && snap.data().rulesShown === false ? "/rules" : "/picks";
+    return snap.data().rulesShown === false ? "/rules" : "/picks";
   }
 
   useEffect(() => {
     if (loading || !user || submitting) return;
-    destinationForUser(user.uid)
-      .then(destination => router.replace(destination))
-      .catch(() => router.replace("/picks"));
+    ensureProfile(
+      user.uid,
+      user.email || "",
+      user.displayName || user.email?.split("@")[0] || "Player"
+    )
+      .then(() => destinationForUser(user.uid))
+      .then(destination => router.replace(destination || "/picks"))
+      .catch((error) => {
+        console.error("Profile recovery failed:", error);
+        setMessage("Your account is signed in, but player profile setup could not be completed. Please try again.");
+      });
   }, [user, loading, submitting, router]);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setMessage("");
     setSubmitting(true);
+
+    let newAccountCreated = false;
 
     try {
       if (mode === "register") {
@@ -66,6 +78,7 @@ export default function LoginPage() {
           return;
         }
         const credential = await createUserWithEmailAndPassword(auth, email.trim(), password);
+        newAccountCreated = true;
         await updateProfile(credential.user, { displayName: nextName });
         await ensureProfile(
           credential.user.uid,
@@ -82,10 +95,24 @@ export default function LoginPage() {
           credential.user.email || email,
           credential.user.displayName || email.split("@")[0]
         );
-        router.push(await destinationForUser(credential.user.uid));
+        router.push((await destinationForUser(credential.user.uid)) || "/picks");
       }
     } catch (err: any) {
-      setMessage(err.message ?? "Authentication failed.");
+      if (mode === "register" && newAccountCreated) {
+        // Firebase Auth account creation signs the user in immediately. If the
+        // Firestore player profile could not be created, do not leave a
+        // half-created account silently inside the app. A normal Login will
+        // retry ensureProfile() and repair the account.
+        try {
+          await signOut(auth);
+        } catch (signOutError) {
+          console.error("Could not sign out after incomplete registration:", signOutError);
+        }
+        setMode("login");
+        setMessage("Your account was created, but player setup was interrupted. Please log in with the same email to finish setup.");
+      } else {
+        setMessage(err.message ?? "Authentication failed.");
+      }
     } finally {
       setSubmitting(false);
     }
