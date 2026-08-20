@@ -207,13 +207,13 @@ function StandingsInner() {
         const points=Array.from({length:18},(_,index)=>{
           const week=index+1;
           const round=seasonRounds.find(r=>r.number===week);
-          if(!round) return {week,correct:null,missed:false,future:true};
+          if(!round) return {week,correct:null,wrong:0,missedCount:0,picksMade:0,gamesPlayed:0,accuracy:0,participation:0,missed:false,future:true};
 
           const rawRoundGames=games.filter(g=>g.roundId===round.id);
-          if(!rawRoundGames.length) return {week,correct:null,missed:false,future:true};
+          if(!rawRoundGames.length) return {week,correct:null,wrong:0,missedCount:0,picksMade:0,gamesPlayed:0,accuracy:0,participation:0,missed:false,future:true};
 
           const state=roundState(round,rawRoundGames,selectedSeason);
-          if(state!=="COMPLETED") return {week,correct:null,missed:false,future:true};
+          if(state!=="COMPLETED") return {week,correct:null,wrong:0,missedCount:0,picksMade:0,gamesPlayed:0,accuracy:0,participation:0,missed:false,future:true};
 
           const materialized=rawRoundGames.map(g=>materializeGame(g,selectedSeason));
           const scorable=materialized.filter(g=>{
@@ -229,8 +229,14 @@ function StandingsInner() {
             if(pick.selectedTeamId===winnerTeamId(game))correct++;
           }
 
-          if(attempts===0) return {week,correct:null,missed:true,future:false};
-          return {week,correct,missed:false,future:false};
+          const gamesPlayed=scorable.length;
+          const wrong=attempts-correct;
+          const missedCount=Math.max(0,gamesPlayed-attempts);
+          const accuracy=attempts?(correct/attempts)*100:0;
+          const participation=gamesPlayed?(attempts/gamesPlayed)*100:0;
+
+          if(attempts===0) return {week,correct:null,wrong,missedCount,picksMade:attempts,gamesPlayed,accuracy,participation,missed:true,future:false};
+          return {week,correct,wrong,missedCount,picksMade:attempts,gamesPlayed,accuracy,participation,missed:false,future:false};
         });
 
         return {

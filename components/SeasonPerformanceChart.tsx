@@ -6,6 +6,12 @@ export type SeasonSeries = {
   points: Array<{
     week: number;
     correct: number | null;
+    wrong: number;
+    missedCount: number;
+    picksMade: number;
+    gamesPlayed: number;
+    accuracy: number;
+    participation: number;
     missed: boolean;
     future: boolean;
   }>;
@@ -57,6 +63,16 @@ export function SeasonPerformanceChart({
 
   return (
     <div className="season-chart-wrap">
+      <div className="season-chart-legend-scroll" aria-label="Selected players">
+        <div className="season-chart-legend">
+          {series.map((player, seriesIndex) => (
+            <div className="season-chart-legend-item" key={player.id}>
+              <span className="season-chart-legend-dot" style={{background:`hsl(${hueFor(seriesIndex)} 68% 42%)`}} />
+              <span>{player.name}</span>
+            </div>
+          ))}
+        </div>
+      </div>
       <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label="Season weekly correct picks chart">
         <line x1={left} y1={top + innerH} x2={width-right} y2={top + innerH} className="chart-axis"/>
         <line x1={left} y1={top} x2={left} y2={top + innerH} className="chart-axis"/>
@@ -105,13 +121,13 @@ export function SeasonPerformanceChart({
               if(point.missed){
                 return <g key={point.week}>
                   <circle cx={x(point.week)} cy={y(0)} r="6" fill="none" stroke={color} strokeWidth="2" strokeDasharray="2 2"/>
-                  <title>{`${player.name} · Week ${point.week}: Missed`}</title>
+                  <title>{`${player.name} — Week ${point.week}\nPoints: 0\nCorrect: 0\nWrong: ${point.wrong}\nMissed: ${point.missedCount}\nPicks made: ${point.picksMade}\nAccuracy: ${point.picksMade ? point.accuracy.toFixed(1) + "%" : "—"}\nParticipation: ${point.gamesPlayed ? point.participation.toFixed(1) + "%" : "—"}`}</title>
                 </g>;
               }
               if(point.correct===null) return null;
               return <g key={point.week}>
                 {marker(seriesIndex,x(point.week),y(point.correct),color)}
-                <title>{`${player.name} · Week ${point.week}: ${point.correct} correct`}</title>
+                <title>{`${player.name} — Week ${point.week}\nPoints: ${point.correct}\nCorrect: ${point.correct}\nWrong: ${point.wrong}\nMissed: ${point.missedCount}\nPicks made: ${point.picksMade}\nAccuracy: ${point.picksMade ? point.accuracy.toFixed(1) + "%" : "—"}\nParticipation: ${point.gamesPlayed ? point.participation.toFixed(1) + "%" : "—"}`}</title>
               </g>;
             })}
           </g>;
