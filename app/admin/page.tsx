@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { RequireAuth } from "@/components/RequireAuth";
 import { TestToolsSetting } from "@/components/TestToolsSetting";
+import { CleanTestData } from "@/components/CleanTestData";
 import { useEffect, useState } from "react";
 import { collection, doc, onSnapshot } from "firebase/firestore";
 import { db } from "@/lib/firebase";
@@ -84,6 +85,7 @@ export default function AdminPage() {
                 ? <Link href="/admin/test-clock" className="developer-tool-link">Open</Link>
                 : <span className="developer-tool-link disabled">Disabled</span>}
             </div>
+            <CleanTestData />
           </div>
         </details>
       </div>
