@@ -132,15 +132,27 @@ function PicksInner() {
           {game.status==="final" && <span className="badge success">FINAL</span>}
         </div>
 
-        <div className="grid grid-2">
-          {[away,home].map(team=>team && <button key={team.id}
-            className={"team-pick "+(selectedTeamId===team.id?"selected ":"")+(locked&&selectedTeamId!==team.id?"locked-unselected":"")+(locked&&selectedTeamId===team.id?"locked-selected":"")}
-            disabled={locked}
-            onClick={()=>choose(game,team.id)}>
-            <img className="logo" src={team.logoUrl} alt=""/>
-            <span><b>{team.name}</b><br/><span className="muted">{team.abbreviation}{locked&&selectedTeamId===team.id?" · YOUR PICK ✓":""}</span></span>
-          </button>)}
+      <div style={{display:"grid",gridTemplateColumns:"1fr 32px 1fr",gap:"8px"}}>
+        {away && <button
+          className={"team-pick "+(selectedTeamId===away.id?"selected ":"")+(locked&&selectedTeamId!==away.id?"locked-unselected":"")+(locked&&selectedTeamId===away.id?"locked-selected":"")}
+          disabled={locked}
+          onClick={()=>choose(game,away.id)}>
+          <img className="logo" src={away.logoUrl} alt=""/>
+          <span><b>{away.name}</b><br/><span className="muted">{away.abbreviation}{locked&&selectedTeamId===away.id?" · YOUR PICK ✓":""}</span></span>
+        </button>}
+      
+        <div style={{display:"flex",alignItems:"center",justifyContent:"center",fontWeight:700,fontSize:"18px"}}>
+          @
         </div>
+      
+        {home && <button
+          className={"team-pick "+(selectedTeamId===home.id?"selected ":"")+(locked&&selectedTeamId!==home.id?"locked-unselected":"")+(locked&&selectedTeamId===home.id?"locked-selected":"")}
+          disabled={locked}
+          onClick={()=>choose(game,home.id)}>
+          <img className="logo" src={home.logoUrl} alt=""/>
+          <span><b>{home.name}</b><br/><span className="muted">{home.abbreviation}{locked&&selectedTeamId===home.id?" · YOUR PICK ✓":""}</span></span>
+        </button>}
+      </div>
 
         {game.status==="final" && <div className="row between">
           <div className="score">{away?.abbreviation} {game.awayScore} — {home?.abbreviation} {game.homeScore}</div>
