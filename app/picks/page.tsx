@@ -138,7 +138,7 @@ function PicksInner() {
           disabled={locked}
           onClick={()=>choose(game,away.id)}>
           <img className="logo" src={away.logoUrl} alt=""/>
-          <span><b>{away.name}</b><br/><span className="muted">{away.abbreviation}{locked&&selectedTeamId===away.id?" · YOUR PICK ✓":""}</span></span>
+          <span><b className="team-name">{away.name}</b><br/><span className="muted">{away.abbreviation}{locked&&selectedTeamId===away.id?" · YOUR PICK ✓":""}</span></span>
         </button>}
       
         <div style={{display:"flex",alignItems:"center",justifyContent:"center",fontWeight:700,fontSize:"18px"}}>
@@ -150,7 +150,7 @@ function PicksInner() {
           disabled={locked}
           onClick={()=>choose(game,home.id)}>
           <img className="logo" src={home.logoUrl} alt=""/>
-          <span><b>{home.name}</b><br/><span className="muted">{home.abbreviation}{locked&&selectedTeamId===home.id?" · YOUR PICK ✓":""}</span></span>
+          <span><b className="team-name">{home.name}</b><br/><span className="muted">{home.abbreviation}{locked&&selectedTeamId===home.id?" · YOUR PICK ✓":""}</span></span>
         </button>}
       </div>
 
