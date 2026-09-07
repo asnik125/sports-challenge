@@ -38,6 +38,7 @@ h1,h2,h3 { margin-top:0; }
 .hero { padding:44px 0 10px; }
 
 @media (max-width: 760px) {
+  .team-pick b { font-size: 16px; }
   .grid-2 { grid-template-columns:1fr; }
   .game-line { grid-template-columns:1fr; }
   .desktop-only { display:none; }
