@@ -132,7 +132,7 @@ function PicksInner() {
           {game.status==="final" && <span className="badge success">FINAL</span>}
         </div>
 
-      <div style={{display:"grid",gridTemplateColumns:"1fr 32px 1fr",gap:"8px"}}>
+      <div style={{display:"grid",gridTemplateColumns:"minmax(0,1fr) 24px minmax(0,1fr)",gap:"6px",width:"100%"}}>
         {away && <button
           className={"team-pick "+(selectedTeamId===away.id?"selected ":"")+(locked&&selectedTeamId!==away.id?"locked-unselected":"")+(locked&&selectedTeamId===away.id?"locked-selected":"")}
           disabled={locked}
