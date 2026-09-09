@@ -126,25 +126,23 @@ export default function LoginPage() {
       return;
     }
 
-    try {
-      const response = await fetch("/api/auth/email-exists", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: targetEmail }),
-      });
-      const result = await response.json();
+    // Do not probe whether the email exists — always show the same message.
+    const resetSentMessage =
+      "If an account exists for that email, a password reset link has been sent. Check your inbox and spam folder.";
 
-      if (!response.ok) {
-        throw new Error(result?.error || "Could not check this email address.");
-      }
-      if (!result.exists) {
-        setMessage("No Sports Challenge account was found for this email address.");
+    try {
+      await sendPasswordResetEmail(auth, targetEmail);
+      setMessage(resetSentMessage);
+    } catch (err: any) {
+      const code = String(err?.code || "");
+      if (
+        code === "auth/user-not-found" ||
+        code === "auth/invalid-email" ||
+        code === "auth/missing-email"
+      ) {
+        setMessage(resetSentMessage);
         return;
       }
-
-      await sendPasswordResetEmail(auth, targetEmail);
-      setMessage("Password reset email sent. Check your inbox and spam folder.");
-    } catch (err: any) {
       setMessage(err.message ?? "Could not send password reset email.");
     }
   }

@@ -53,7 +53,9 @@ service cloud.firestore {
     }
 
     match /profiles/{uid} {
-      allow read: if signedIn();
+      // Own profile or admin only — prevents email/PII leakage to other players.
+      // Standings loads a safe directory via /api/players/directory instead.
+      allow read: if signedIn() && (request.auth.uid == uid || isAdmin());
       allow create: if signedIn()
         && request.auth.uid == uid
         && request.resource.data.role == "player"

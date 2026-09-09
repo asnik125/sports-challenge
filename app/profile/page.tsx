@@ -72,17 +72,6 @@ function ProfileInner() {
     return !result.exists;
   }
 
-  async function checkEmailAvailable(nextEmail: string) {
-    const response = await fetch("/api/auth/email-exists", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email: nextEmail }),
-    });
-    const result = await response.json();
-    if (!response.ok) throw new Error(result?.error || "Could not check this email address.");
-    return !result.exists;
-  }
-
   async function saveAccount() {
     if (!user) return;
     setAccountMessage("");
@@ -121,11 +110,6 @@ function ProfileInner() {
       if (nameChanged && !(await checkDisplayNameAvailable(nextName))) {
         setAccountMessageIsError(true);
       setAccountMessage("That display name is already used by another player. Please choose a different name.");
-        return;
-      }
-      if (emailChanged && !(await checkEmailAvailable(nextEmail))) {
-        setAccountMessageIsError(true);
-      setAccountMessage("That email address is already used by another account.");
         return;
       }
 

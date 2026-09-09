@@ -37,6 +37,9 @@ export default function AdminPage() {
         <p className="muted">
           Admin mode is active. Turn it off in the header when you return to normal play.
         </p>
+        <p className="muted" style={{ fontSize: "0.8rem", marginTop: 0 }}>
+          Build: Security Update 1
+        </p>
 
         <div className="grid grid-2">
           <Link href="/admin/teams" className="card">

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { toIsoKickoff } from "@/lib/easternKickoff";
 
 type NflverseRow = {
   game_id: string;
@@ -70,19 +71,6 @@ function parseCsv(text: string): NflverseRow[] {
 
     return row as NflverseRow;
   });
-}
-
-function toIsoKickoff(gameday: string, gametime: string) {
-  if (!gameday || !gametime) return null;
-
-  // nflverse gametime is Eastern Time.
-  // We let Date parse an explicit ET offset depending on the NFL season months.
-  const month = Number(gameday.slice(5, 7));
-
-  // NFL regular season Sep-Oct is EDT, Nov-Jan is EST.
-  const offset = month >= 11 || month <= 2 ? "-05:00" : "-04:00";
-
-  return new Date(`${gameday}T${gametime}:00${offset}`).toISOString();
 }
 
 export async function GET(request: NextRequest) {

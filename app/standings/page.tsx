@@ -3,19 +3,31 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { RequireAuth } from "@/components/RequireAuth";
+import { useAuth } from "@/components/AuthProvider";
 import { db } from "@/lib/firebase";
 import { formatLocalKickoff } from "@/lib/time";
 import { pickOutcome, winnerTeamId } from "@/lib/scoring";
 import { collection, getDocs, query, where } from "firebase/firestore";
 import { listSeasons, listTeams } from "@/lib/data";
 import { materializeGame, roundState, seasonNowMs } from "@/lib/testClock";
+import {
+  countableRoundIdsForSeason,
+  computeStandingMetrics,
+  filterSeasonStandingsGames,
+  isRoundInStandings,
+} from "@/lib/standingsScope";
 import { SeasonPerformanceChart, type SeasonSeries } from "@/components/SeasonPerformanceChart";
 
 export default function StandingsPage() {
   return <RequireAuth><StandingsInner /></RequireAuth>;
 }
 
+function playerLabel(profile: { displayName?: string } | null | undefined) {
+  return profile?.displayName || "Player";
+}
+
 function StandingsInner() {
+  const { user } = useAuth();
   const [profiles,setProfiles]=useState<any[]>([]);
   const [rounds,setRounds]=useState<any[]>([]);
   const [seasons,setSeasons]=useState<any[]>([]);
@@ -29,16 +41,29 @@ function StandingsInner() {
   const [playerSearch,setPlayerSearch]=useState("");
   const [loading,setLoading]=useState(true);
 
-  useEffect(()=>{(async()=>{
-    const [profileSnap,roundSnap,gameSnap,teamRows,seasonRows]=await Promise.all([
-      getDocs(collection(db,"profiles")),
+  useEffect(()=>{
+    if(!user) return;
+    (async()=>{
+    const token = await user.getIdToken();
+    const [directoryResponse,roundSnap,gameSnap,teamRows,seasonRows]=await Promise.all([
+      fetch("/api/players/directory", {
+        headers: { Authorization: `Bearer ${token}` },
+        cache: "no-store",
+      }),
       getDocs(collection(db,"rounds")),
       getDocs(collection(db,"games")),
       listTeams("nfl"),
       listSeasons(),
     ]);
 
-    const profileRows=profileSnap.docs.map(d=>({id:d.id,...d.data()} as any)).filter((p:any)=>p.hidden!==true);
+    if (!directoryResponse.ok) {
+      const result = await directoryResponse.json().catch(() => ({}));
+      throw new Error(result?.error || "Could not load players.");
+    }
+    const directory = await directoryResponse.json();
+    const profileRows=Array.isArray(directory?.players)
+      ? directory.players.filter((p:any)=>p.hidden!==true)
+      : [];
     const roundRows=roundSnap.docs.map(d=>({id:d.id,...d.data()} as any));
     const gameRows=gameSnap.docs.map(d=>({id:d.id,...d.data()} as any));
     const seasonById=Object.fromEntries(seasonRows.map((s:any)=>[s.id,s]));
@@ -76,7 +101,7 @@ function StandingsInner() {
   })().catch(error=>{
     console.error("Standings load failed:",error);
     setLoading(false);
-  });},[]);
+  });},[user]);
 
   const seasonMap=useMemo(()=>Object.fromEntries(seasons.map(s=>[s.id,s])),[seasons]);
 
@@ -85,11 +110,7 @@ function StandingsInner() {
     if(!season) return false;
     const roundGames=games.filter(g=>g.roundId===round.id);
     if(!roundGames.length) return false;
-    if(season.mode==="test") {
-      const now=seasonNowMs(season);
-      return !!round.testOpenAt?.toMillis && round.testOpenAt.toMillis()<=now;
-    }
-    return round.published===true;
+    return isRoundInStandings(round, season);
   }).sort((a,b)=>{
     const ay=seasonMap[a.seasonId]?.year??0, by=seasonMap[b.seasonId]?.year??0;
     return by-ay || b.number-a.number;
@@ -107,35 +128,36 @@ function StandingsInner() {
   const selectedRoundRawGames=useMemo(()=>games.filter(g=>g.roundId===roundId),[games,roundId]);
   const selectedRoundState=selectedRound&&selectedSeason?roundState(selectedRound,selectedRoundRawGames,selectedSeason):"UPCOMING";
 
-  const visibleGames=useMemo(()=>games.filter(raw=>{
-    const inScope=mode==="week"?raw.roundId===roundId:raw.seasonId===seasonId;
-    return inScope && raw.startTime.toMillis()<=effectiveNow;
-  }).map(raw=>materializeGame(raw,seasonMap[raw.seasonId])),[games,mode,roundId,seasonId,effectiveNow,seasonMap]);
+  const countableRoundIds=useMemo(()=>{
+    if(!seasonId || !selectedSeason) return new Set<string>();
+    return countableRoundIdsForSeason(rounds, seasonId, selectedSeason);
+  },[rounds,seasonId,selectedSeason]);
+
+  const visibleGames=useMemo(()=>{
+    const scoped=mode==="week"
+      ? games.filter(raw=>raw.roundId===roundId && raw.startTime.toMillis()<=effectiveNow)
+      : filterSeasonStandingsGames(games, { seasonId: seasonId || "", effectiveNow, countableRoundIds });
+    return scoped.map(raw=>materializeGame(raw,seasonMap[raw.seasonId]));
+  },[games,mode,roundId,seasonId,effectiveNow,seasonMap,countableRoundIds]);
 
   const teamMap=useMemo(()=>Object.fromEntries(teams.map(t=>[t.id,t])),[teams]);
   const pickMap=useMemo(()=>Object.fromEntries(picks.map(p=>[`${p.userId}_${p.gameId}`,p])),[picks]);
 
   const standings=useMemo(()=>{
-    const finalNonTie=visibleGames.filter(g=>{const w=winnerTeamId(g);return w!==undefined&&w!==null;});
     return profiles.map(profile=>{
-      let correct=0,attempts=0;
-      for(const game of finalNonTie){
-        const pick=pickMap[`${profile.id}_${game.id}`];
-        if(!pick)continue;
-        attempts++;
-        if(pick.selectedTeamId===winnerTeamId(game))correct++;
-      }
-      const gamesPlayed=finalNonTie.length;
-      const wrong=attempts-correct;
-      const missed=Math.max(0,gamesPlayed-attempts);
-      const accuracy=attempts?(correct/attempts)*100:0;
-      const participation=gamesPlayed?(attempts/gamesPlayed)*100:0;
-      return {...profile,points:correct,correct,wrong,missed,attempts,gamesPlayed,accuracy,participation};
+      const picksByGameId=Object.fromEntries(
+        visibleGames.map(game=>{
+          const pick=pickMap[`${profile.id}_${game.id}`];
+          return [game.id, pick ? { selectedTeamId: pick.selectedTeamId } : undefined];
+        })
+      );
+      const metrics=computeStandingMetrics(visibleGames, picksByGameId);
+      return {...profile,...metrics};
     }).sort((a,b)=>
       b.points-a.points
       || b.attempts-a.attempts
       || b.accuracy-a.accuracy
-      || String(a.displayName||a.email||"").localeCompare(String(b.displayName||b.email||""))
+      || String(a.displayName||"").localeCompare(String(b.displayName||""))
     );
   },[profiles,visibleGames,pickMap]);
 
@@ -145,8 +167,11 @@ function StandingsInner() {
     const roundNumberById=Object.fromEntries(
       rounds.filter(r=>r.seasonId===seasonId).map(r=>[r.id,Number(r.number)||0])
     );
-    const finalSeasonGames=games
-      .filter(g=>g.seasonId===seasonId && g.startTime?.toMillis && g.startTime.toMillis()<=effectiveNow)
+    const finalSeasonGames=filterSeasonStandingsGames(games, {
+      seasonId,
+      effectiveNow,
+      countableRoundIds,
+    })
       .map(g=>materializeGame(g,selectedSeason))
       .filter(g=>{ const winner=winnerTeamId(g); return winner!==undefined && winner!==null; });
 
@@ -155,20 +180,19 @@ function StandingsInner() {
 
     const previousGames=finalSeasonGames.filter(g=>(roundNumberById[g.roundId]||0)<latestWeek);
     const previousRows=profiles.map(profile=>{
-      let correct=0,attempts=0;
-      for(const game of previousGames){
-        const pick=pickMap[`${profile.id}_${game.id}`];
-        if(!pick) continue;
-        attempts++;
-        if(pick.selectedTeamId===winnerTeamId(game)) correct++;
-      }
-      const accuracy=attempts?(correct/attempts)*100:0;
-      return {...profile,points:correct,attempts,accuracy};
+      const picksByGameId=Object.fromEntries(
+        previousGames.map(game=>{
+          const pick=pickMap[`${profile.id}_${game.id}`];
+          return [game.id, pick ? { selectedTeamId: pick.selectedTeamId } : undefined];
+        })
+      );
+      const metrics=computeStandingMetrics(previousGames, picksByGameId);
+      return {...profile,points:metrics.points,attempts:metrics.attempts,accuracy:metrics.accuracy};
     }).sort((a,b)=>
       b.points-a.points
       || b.attempts-a.attempts
       || b.accuracy-a.accuracy
-      || String(a.displayName||a.email||"").localeCompare(String(b.displayName||b.email||""))
+      || String(a.displayName||"").localeCompare(String(b.displayName||""))
     );
 
     const previousRank=Object.fromEntries(previousRows.map((row,index)=>[row.id,index+1]));
@@ -177,7 +201,7 @@ function StandingsInner() {
       const previous=previousRank[row.id] ?? current;
       return [row.id, previous-current];
     }));
-  },[seasonId,selectedSeason,standings,rounds,games,effectiveNow,profiles,pickMap]);
+  },[seasonId,selectedSeason,standings,rounds,games,effectiveNow,profiles,pickMap,countableRoundIds]);
 
   useEffect(()=>{
     if(!standings.length){setSelectedPlayerId("");return;}
@@ -208,6 +232,11 @@ function StandingsInner() {
           const week=index+1;
           const round=seasonRounds.find(r=>r.number===week);
           if(!round) return {week,correct:null,wrong:0,missedCount:0,picksMade:0,gamesPlayed:0,accuracy:0,participation:0,missed:false,future:true};
+
+          // Unpublished / not-yet-open weeks must not affect the chart.
+          if(!isRoundInStandings(round, selectedSeason)) {
+            return {week,correct:null,wrong:0,missedCount:0,picksMade:0,gamesPlayed:0,accuracy:0,participation:0,missed:false,future:true};
+          }
 
           const rawRoundGames=games.filter(g=>g.roundId===round.id);
           if(!rawRoundGames.length) return {week,correct:null,wrong:0,missedCount:0,picksMade:0,gamesPlayed:0,accuracy:0,participation:0,missed:false,future:true};
@@ -241,7 +270,7 @@ function StandingsInner() {
 
         return {
           id:profile.id,
-          name:profile.displayName||profile.email||"Player",
+          name:playerLabel(profile),
           points,
         };
       });
@@ -250,7 +279,7 @@ function StandingsInner() {
   const filteredProfiles=useMemo(()=>{
     const q=playerSearch.trim().toLowerCase();
     if(!q)return profiles;
-    return profiles.filter(p=>String(p.displayName||p.email||"").toLowerCase().includes(q));
+    return profiles.filter(p=>String(p.displayName||"").toLowerCase().includes(q));
   },[profiles,playerSearch]);
 
   const allSelected=profiles.length>0 && selectedChartPlayers.length===profiles.length;
@@ -288,7 +317,7 @@ function StandingsInner() {
       <div className="card">
         <h2>{selectedSeason?.year||""} {selectedRound?.name||"Week"}</h2>
         <div className="responsive-table-wrap"><table className="table"><thead><tr><th>#</th><th>Player</th><th>Points</th><th>Correct</th><th>Wrong</th><th>Missed</th><th>Picks Made</th><th>Accuracy</th><th>Participation</th></tr></thead><tbody>
-          {standings.map((row,index)=><tr key={row.id}><td>{index+1}</td><td><button className="link-button" onClick={()=>setSelectedPlayerId(row.id)}><strong>{row.displayName||row.email||"Player"}</strong></button></td><td><strong>{row.points}</strong></td><td>{row.correct}</td><td>{row.wrong}</td><td>{row.missed}</td><td>{row.attempts}</td><td>{row.attempts?`${row.accuracy.toFixed(1)}%`:"—"}</td><td>{row.gamesPlayed?`${row.participation.toFixed(1)}%`:"—"}</td></tr>)}
+          {standings.map((row,index)=><tr key={row.id}><td>{index+1}</td><td><button className="link-button" onClick={()=>setSelectedPlayerId(row.id)}><strong>{playerLabel(row)}</strong></button></td><td><strong>{row.points}</strong></td><td>{row.correct}</td><td>{row.wrong}</td><td>{row.missed}</td><td>{row.attempts}</td><td>{row.attempts?`${row.accuracy.toFixed(1)}%`:"—"}</td><td>{row.gamesPlayed?`${row.participation.toFixed(1)}%`:"—"}</td></tr>)}
         </tbody></table></div>
       </div>
 
@@ -296,12 +325,12 @@ function StandingsInner() {
         <div className="row between">
           <div><h2 style={{marginBottom:4}}>Player week details</h2><div className="muted">Choose a player from the standings or from this list.</div></div>
           <select className="input" style={{maxWidth:260}} value={selectedPlayerId} onChange={e=>setSelectedPlayerId(e.target.value)}>
-            {standings.map(p=><option key={p.id} value={p.id}>{p.displayName||p.email||"Player"}</option>)}
+            {standings.map(p=><option key={p.id} value={p.id}>{playerLabel(p)}</option>)}
           </select>
         </div>
 
         {selectedRoundState!=="COMPLETED" ? <div className="muted">Player picks are unavailable while this week is active. They become available after the week is completed.</div> : <>
-          <div><strong>{selectedPlayer?.displayName||selectedPlayer?.email||"Player"}</strong> · {selectedRound?.name}</div>
+          <div><strong>{playerLabel(selectedPlayer)}</strong> · {selectedRound?.name}</div>
           <table className="table"><thead><tr><th>Game</th><th>Pick</th><th>Final</th><th>Result</th></tr></thead><tbody>
             {playerWeekGames.map(game=>{
               const away=teamMap[game.awayTeamId],home=teamMap[game.homeTeamId];
@@ -325,7 +354,7 @@ function StandingsInner() {
             const movement=seasonRankMovement[row.id]||0;
             return <tr key={row.id}>
               <td className="rank-cell"><span>{index+1}</span>{movement>0?<span className="rank-arrow up" title={`Up ${movement} place${movement===1?"":"s"} from last week`}>▲</span>:movement<0?<span className="rank-arrow down" title={`Down ${Math.abs(movement)} place${movement===-1?"":"s"} from last week`}>▼</span>:<span className="rank-arrow neutral" title="No rank change">•</span>}</td>
-              <td className="player-name-cell"><strong>{row.displayName||row.email||"Player"}</strong></td><td><strong>{row.points}</strong></td><td>{row.correct}</td><td>{row.wrong}</td><td>{row.missed}</td><td>{row.attempts}</td><td>{row.attempts?`${row.accuracy.toFixed(1)}%`:"—"}</td><td>{row.gamesPlayed?`${row.participation.toFixed(1)}%`:"—"}</td>
+              <td className="player-name-cell"><strong>{playerLabel(row)}</strong></td><td><strong>{row.points}</strong></td><td>{row.correct}</td><td>{row.wrong}</td><td>{row.missed}</td><td>{row.attempts}</td><td>{row.attempts?`${row.accuracy.toFixed(1)}%`:"—"}</td><td>{row.gamesPlayed?`${row.participation.toFixed(1)}%`:"—"}</td>
             </tr>;
           })}
         </tbody></table></div>
@@ -350,7 +379,7 @@ function StandingsInner() {
                 {filteredProfiles.map((p)=><label className="chart-player-check" key={p.id}>
                   <input type="checkbox" checked={selectedChartPlayers.includes(p.id)} onChange={e=>togglePlayer(p.id,e.target.checked)}/>
                   <span className="line-swatch" style={{"--swatch-hue":String((profiles.findIndex(x=>x.id===p.id)*137.508)%360)} as React.CSSProperties}></span>
-                  <span>{p.displayName||p.email||"Player"}</span>
+                  <span>{playerLabel(p)}</span>
                 </label>)}
               </div>
             </div>
