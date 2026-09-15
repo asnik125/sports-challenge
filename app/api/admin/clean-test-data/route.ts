@@ -1,29 +1,9 @@
 import { NextResponse } from "next/server";
-import { adminAuth, adminDb } from "@/lib/firebaseAdmin";
+import { adminDb } from "@/lib/firebaseAdmin";
+import { requireAdmin } from "@/lib/requireAdmin";
+import { WEEKLY_RECAPS_COLLECTION } from "@/lib/weeklyRecapPersist";
 
 export const runtime = "nodejs";
-
-async function requireAdmin(request: Request) {
-  const header = request.headers.get("authorization") || "";
-  const token = header.startsWith("Bearer ") ? header.slice(7) : "";
-
-  if (!token) {
-    throw Object.assign(new Error("Not authenticated."), { status: 401 });
-  }
-
-  const decoded = await adminAuth().verifyIdToken(token);
-
-  const profile = await adminDb()
-    .collection("profiles")
-    .doc(decoded.uid)
-    .get();
-
-  if (!profile.exists || profile.data()?.role !== "admin") {
-    throw Object.assign(new Error("Admin access required."), { status: 403 });
-  }
-
-  return decoded;
-}
 
 async function deleteBySeasonId(
   collectionName: string,
@@ -95,6 +75,7 @@ export async function POST(request: Request) {
     const deletedPicks = await deleteBySeasonId("picks", seasonId);
     const deletedGames = await deleteBySeasonId("games", seasonId);
     const deletedRounds = await deleteBySeasonId("rounds", seasonId);
+    const deletedRecaps = await deleteBySeasonId(WEEKLY_RECAPS_COLLECTION, seasonId);
 
     await seasonRef.delete();
 
@@ -105,6 +86,7 @@ export async function POST(request: Request) {
         picks: deletedPicks,
         games: deletedGames,
         rounds: deletedRounds,
+        weeklyRecaps: deletedRecaps,
         seasons: 1,
       },
     });

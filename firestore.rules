@@ -106,6 +106,17 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
 
+    // Weekly Standings Recap drafts/published prose. Isolated from scoring data.
+    // Evaluate isAdmin() first so GET on a missing doc does not touch resource.data.
+    match /weeklyRecaps/{id} {
+      allow read: if isAdmin() || (
+        signedIn()
+        && resource != null
+        && resource.data.status == "published"
+      );
+      allow create, update, delete: if isAdmin();
+    }
+
     match /picks/{pickId} {
       allow read: if signedIn() && (
         resource.data.userId == request.auth.uid

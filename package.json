@@ -3,11 +3,12 @@
   "version": "0.7.0",
   "private": true,
   "scripts": {
-    "dev": "next dev",
-    "build": "next build",
-    "start": "next start",
+    "dev": "env -u OPENAI_API_KEY next dev",
+    "build": "env -u OPENAI_API_KEY next build",
+    "start": "env -u OPENAI_API_KEY next start",
     "lint": "next lint",
-    "test": "tsx --test tests/*.test.ts"
+    "test": "tsx --test tests/*.test.ts",
+    "test:rules:weeklyRecap": "firebase emulators:exec --only firestore \"npx tsx tests/weeklyRecapRules.verify.ts\""
   },
   "dependencies": {
     "firebase": "latest",
@@ -17,6 +18,7 @@
     "react-dom": "latest"
   },
   "devDependencies": {
+    "@firebase/rules-unit-testing": "^5.0.2",
     "@types/node": "latest",
     "@types/react": "latest",
     "@types/react-dom": "latest",

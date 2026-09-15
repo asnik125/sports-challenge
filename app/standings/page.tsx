@@ -1,13 +1,13 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { RequireAuth } from "@/components/RequireAuth";
 import { useAuth } from "@/components/AuthProvider";
 import { db } from "@/lib/firebase";
 import { formatLocalKickoff } from "@/lib/time";
 import { pickOutcome, winnerTeamId } from "@/lib/scoring";
-import { collection, getDocs, query, where } from "firebase/firestore";
+import { collection, doc, getDoc, getDocs, query, where } from "firebase/firestore";
 import { listSeasons, listTeams } from "@/lib/data";
 import { materializeGame, roundState, seasonNowMs } from "@/lib/testClock";
 import {
@@ -17,6 +17,13 @@ import {
   isRoundInStandings,
 } from "@/lib/standingsScope";
 import { SeasonPerformanceChart, type SeasonSeries } from "@/components/SeasonPerformanceChart";
+import { WeeklyStandingsRecap } from "@/components/WeeklyStandingsRecap";
+import { SeasonKickoffCard } from "@/components/SeasonKickoffCard";
+import { compareStandings } from "@/lib/standingsRank";
+import {
+  selectLatestPublishedRecap,
+  type SeasonRecapCandidate,
+} from "@/lib/seasonStandingsRecap";
 
 export default function StandingsPage() {
   return <RequireAuth><StandingsInner /></RequireAuth>;
@@ -40,6 +47,7 @@ function StandingsInner() {
   const [selectedChartPlayers,setSelectedChartPlayers]=useState<string[]>([]);
   const [playerSearch,setPlayerSearch]=useState("");
   const [loading,setLoading]=useState(true);
+  const [publishedRecap,setPublishedRecap]=useState<{ text: string; weekLabel: string } | null>(null);
 
   useEffect(()=>{
     if(!user) return;
@@ -153,12 +161,7 @@ function StandingsInner() {
       );
       const metrics=computeStandingMetrics(visibleGames, picksByGameId);
       return {...profile,...metrics};
-    }).sort((a,b)=>
-      b.points-a.points
-      || b.attempts-a.attempts
-      || b.accuracy-a.accuracy
-      || String(a.displayName||"").localeCompare(String(b.displayName||""))
-    );
+    }).sort(compareStandings);
   },[profiles,visibleGames,pickMap]);
 
   const seasonRankMovement=useMemo(()=>{
@@ -188,12 +191,7 @@ function StandingsInner() {
       );
       const metrics=computeStandingMetrics(previousGames, picksByGameId);
       return {...profile,points:metrics.points,attempts:metrics.attempts,accuracy:metrics.accuracy};
-    }).sort((a,b)=>
-      b.points-a.points
-      || b.attempts-a.attempts
-      || b.accuracy-a.accuracy
-      || String(a.displayName||"").localeCompare(String(b.displayName||""))
-    );
+    }).sort(compareStandings);
 
     const previousRank=Object.fromEntries(previousRows.map((row,index)=>[row.id,index+1]));
     return Object.fromEntries(standings.map((row,index)=>{
@@ -207,6 +205,67 @@ function StandingsInner() {
     if(!standings.length){setSelectedPlayerId("");return;}
     if(!standings.some(p=>p.id===selectedPlayerId)) setSelectedPlayerId(standings[0].id);
   },[standings,selectedPlayerId]);
+
+  const availableRoundKey=availableRounds.map(r=>r.id).join("|");
+  const availableRoundsRef=useRef(availableRounds);
+  const seasonMapRef=useRef(seasonMap);
+  availableRoundsRef.current=availableRounds;
+  seasonMapRef.current=seasonMap;
+
+  useEffect(()=>{
+    // Season-level recap: latest published among dropdown-visible weeks.
+    // Keyed by availableRoundKey — changing the selected week alone must not
+    // clear or reload the season-level published recap.
+    if(!user || mode!=="season"){
+      setPublishedRecap(null);
+      return;
+    }
+    if(!availableRoundKey){
+      return;
+    }
+    let cancelled=false;
+    (async()=>{
+      try{
+        const roundList=availableRoundsRef.current;
+        const seasons=seasonMapRef.current;
+        const candidates:SeasonRecapCandidate[]=[];
+        await Promise.all(
+          roundList.map(async round=>{
+            try{
+              const snap=await getDoc(doc(db,"weeklyRecaps",round.id));
+              if(!snap.exists()) return;
+              const data=snap.data()||{};
+              candidates.push({
+                roundId: round.id,
+                weekNumber: Number(round.number)||0,
+                year: Number(seasons[round.seasonId]?.year)||0,
+                weekLabel: round.name || (typeof data.weekNumber==="number" ? `Week ${data.weekNumber}` : `Week ${round.number}`),
+                status: typeof data.status==="string" ? data.status : null,
+                publishedText: typeof data.publishedText==="string" ? data.publishedText : null,
+                publishedTone: typeof data.publishedTone==="string" ? data.publishedTone : null,
+              });
+            }catch{
+              // Players cannot read draft docs; treat as absent.
+            }
+          })
+        );
+        if(cancelled) return;
+        const latest=selectLatestPublishedRecap(candidates);
+        if(!latest){
+          setPublishedRecap(null);
+          return;
+        }
+        setPublishedRecap({
+          text: latest.text,
+          weekLabel: latest.weekLabel,
+        });
+      }catch(error){
+        console.error("Weekly recap load failed:",error);
+        if(!cancelled) setPublishedRecap(null);
+      }
+    })();
+    return ()=>{ cancelled=true; };
+  },[user,mode,availableRoundKey]);
 
   useEffect(()=>{
     if(!profiles.length)return;
@@ -360,41 +419,55 @@ function StandingsInner() {
         </tbody></table></div>
       </div>
 
-      <div className="card season-performance-card stack">
-        <div>
-          <h2 style={{marginBottom:4}}>Season performance</h2>
-          <div className="muted">18 weeks across · 0–16 correct picks vertically. The chart fills as the season progresses.</div>
-        </div>
+      <div className="season-right-column">
+        <div className="card season-performance-card stack">
+          <div>
+            <h2 style={{marginBottom:4}}>Season performance</h2>
+            <div className="muted">18 weeks across · 0–16 correct picks vertically. The chart fills as the season progresses.</div>
+          </div>
 
-        <div className="season-chart-controls">
-          <details className="player-dropdown">
-            <summary>Players <span className="muted">{selectedChartPlayers.length}/{profiles.length} selected</span></summary>
-            <div className="player-dropdown-menu">
-              <input className="input" placeholder="Search players…" value={playerSearch} onChange={e=>setPlayerSearch(e.target.value)}/>
-              <label className="chart-player-check all-check">
-                <input type="checkbox" checked={allSelected} onChange={e=>toggleAll(e.target.checked)}/>
-                <strong>All players</strong>
-              </label>
-              <div className="player-check-list">
-                {filteredProfiles.map((p)=><label className="chart-player-check" key={p.id}>
-                  <input type="checkbox" checked={selectedChartPlayers.includes(p.id)} onChange={e=>togglePlayer(p.id,e.target.checked)}/>
-                  <span className="line-swatch" style={{"--swatch-hue":String((profiles.findIndex(x=>x.id===p.id)*137.508)%360)} as React.CSSProperties}></span>
-                  <span>{playerLabel(p)}</span>
-                </label>)}
+          <div className="season-chart-controls">
+            <details className="player-dropdown">
+              <summary>Players <span className="muted">{selectedChartPlayers.length}/{profiles.length} selected</span></summary>
+              <div className="player-dropdown-menu">
+                <input className="input" placeholder="Search players…" value={playerSearch} onChange={e=>setPlayerSearch(e.target.value)}/>
+                <label className="chart-player-check all-check">
+                  <input type="checkbox" checked={allSelected} onChange={e=>toggleAll(e.target.checked)}/>
+                  <strong>All players</strong>
+                </label>
+                <div className="player-check-list">
+                  {filteredProfiles.map((p)=><label className="chart-player-check" key={p.id}>
+                    <input type="checkbox" checked={selectedChartPlayers.includes(p.id)} onChange={e=>togglePlayer(p.id,e.target.checked)}/>
+                    <span className="line-swatch" style={{"--swatch-hue":String((profiles.findIndex(x=>x.id===p.id)*137.508)%360)} as React.CSSProperties}></span>
+                    <span>{playerLabel(p)}</span>
+                  </label>)}
+                </div>
               </div>
-            </div>
-          </details>
+            </details>
 
-          <div className="season-chart-panel">
-            {selectedChartPlayers.length
-              ? <SeasonPerformanceChart series={seasonSeries} totalWeeks={18} maxCorrect={16}/>
-              : <div className="muted chart-empty">Select at least one player to display the chart.</div>}
+            <div className="season-chart-panel">
+              {selectedChartPlayers.length
+                ? <SeasonPerformanceChart series={seasonSeries} totalWeeks={18} maxCorrect={16}/>
+                : <div className="muted chart-empty">Select at least one player to display the chart.</div>}
+            </div>
+          </div>
+
+          <div className="muted">
+            A completed week with no submitted picks is marked as Missed. Future weeks remain empty.
           </div>
         </div>
 
-        <div className="muted">
-          A completed week with no submitted picks is marked as Missed. Future weeks remain empty.
-        </div>
+        {publishedRecap ? (
+          <WeeklyStandingsRecap
+            weekLabel={publishedRecap.weekLabel}
+            text={publishedRecap.text}
+          />
+        ) : (
+          <SeasonKickoffCard
+            year={selectedSeason?.year || ""}
+            playerCount={profiles.length}
+          />
+        )}
       </div>
     </div>}
   </div>;

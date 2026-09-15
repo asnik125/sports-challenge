@@ -62,6 +62,11 @@ export default function AdminPage() {
             <p className="muted">Enter final scores. Standings are calculated automatically.</p>
           </Link>
 
+          <Link href="/admin/recap" className="card">
+            <h2>Weekly Recap</h2>
+            <p className="muted">Generate, review, and publish the AI weekly standings recap.</p>
+          </Link>
+
           <Link href="/admin/notifications" className="card">
             <h2>Notifications</h2>
             <p className="muted">Set the global weekly results and pick-reminder schedule.</p>
