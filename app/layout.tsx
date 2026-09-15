@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { AuthProvider } from "@/components/AuthProvider";
 import { AdminModeProvider } from "@/components/AdminModeProvider";
 import { Nav } from "@/components/Nav";
+import { Analytics } from "@vercel/analytics/next";
 
 export const metadata: Metadata = {
   title: "Sports Challenge",
@@ -19,6 +20,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             <main className="shell">{children}</main>
           </AdminModeProvider>
         </AuthProvider>
+        <Analytics />
       </body>
     </html>
   );
