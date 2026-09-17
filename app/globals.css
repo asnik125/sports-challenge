@@ -82,6 +82,7 @@ h1,h2,h3 { margin-top:0; }
   color: #236b34;
 }
 .status-correct { color: #236b34; font-weight: 700; }
+.picks-made-complete { color: #236b34; font-weight: inherit; }
 .status-wrong { color: #9b2c2c; font-weight: 700; }
 .score-input { max-width: 90px; }
 .compact-stack { gap: 3px; }

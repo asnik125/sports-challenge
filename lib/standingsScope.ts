@@ -97,3 +97,40 @@ export function computeStandingMetrics(
     participation,
   };
 }
+
+/**
+ * Count picks submitted for the given games (any status). Does not score
+ * correctness — used for Week "Picks Made" before the round is COMPLETED.
+ */
+export function countSubmittedPicks(
+  games: Array<{ id: string }>,
+  picksByGameId: Record<string, { selectedTeamId: string } | undefined>
+): number {
+  let count = 0;
+  for (const game of games) {
+    if (picksByGameId[game.id]) count++;
+  }
+  return count;
+}
+
+/**
+ * Week standings "Picks Made" cell: before COMPLETED show submitted pick count
+ * (green when every game in the week has a pick). After COMPLETED keep scored
+ * attempts from computeStandingMetrics — no green highlight.
+ */
+export function weekStandingsPicksMadeDisplay(opts: {
+  weekCompleted: boolean;
+  gamesInWeek: number;
+  submittedPicks: number;
+  scoredAttempts: number;
+}): { value: number; showComplete: boolean } {
+  if (opts.weekCompleted) {
+    return { value: opts.scoredAttempts, showComplete: false };
+  }
+  const gamesInWeek = opts.gamesInWeek;
+  const value = opts.submittedPicks;
+  return {
+    value,
+    showComplete: gamesInWeek > 0 && value === gamesInWeek,
+  };
+}

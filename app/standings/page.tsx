@@ -15,6 +15,7 @@ import {
   computeStandingMetrics,
   filterSeasonStandingsGames,
   isRoundInStandings,
+  weekStandingsPicksMadeDisplay,
 } from "@/lib/standingsScope";
 import { SeasonPerformanceChart, type SeasonSeries } from "@/components/SeasonPerformanceChart";
 import { WeeklyStandingsRecap } from "@/components/WeeklyStandingsRecap";
@@ -48,6 +49,7 @@ function StandingsInner() {
   const [playerSearch,setPlayerSearch]=useState("");
   const [loading,setLoading]=useState(true);
   const [publishedRecap,setPublishedRecap]=useState<{ text: string; weekLabel: string } | null>(null);
+  const [weekPickCounts,setWeekPickCounts]=useState<Record<string, number>>({});
 
   useEffect(()=>{
     if(!user) return;
@@ -135,6 +137,35 @@ function StandingsInner() {
   const effectiveNow=seasonNowMs(selectedSeason);
   const selectedRoundRawGames=useMemo(()=>games.filter(g=>g.roundId===roundId),[games,roundId]);
   const selectedRoundState=selectedRound&&selectedSeason?roundState(selectedRound,selectedRoundRawGames,selectedSeason):"UPCOMING";
+
+  // Unfinished weeks: counts come from a signed-in API (Admin SDK) that returns
+  // only { userId → submittedCount }. Client Firestore still cannot read others'
+  // pre-kickoff picks — this does not change rules or expose selections.
+  useEffect(()=>{
+    if(!user || !roundId || mode!=="week" || selectedRoundState==="COMPLETED"){
+      setWeekPickCounts({});
+      return;
+    }
+    let cancelled=false;
+    (async()=>{
+      const token=await user.getIdToken();
+      const response=await fetch(
+        `/api/standings/week-pick-counts?roundId=${encodeURIComponent(roundId)}`,
+        { headers:{ Authorization:`Bearer ${token}` }, cache:"no-store" }
+      );
+      if(!response.ok){
+        console.error("Week pick counts failed:", await response.text().catch(()=> ""));
+        if(!cancelled) setWeekPickCounts({});
+        return;
+      }
+      const data=await response.json();
+      if(!cancelled) setWeekPickCounts(data?.counts && typeof data.counts==="object" ? data.counts : {});
+    })().catch(error=>{
+      console.error("Week pick counts failed:",error);
+      if(!cancelled) setWeekPickCounts({});
+    });
+    return ()=>{ cancelled=true; };
+  },[user,roundId,mode,selectedRoundState]);
 
   const countableRoundIds=useMemo(()=>{
     if(!seasonId || !selectedSeason) return new Set<string>();
@@ -376,7 +407,15 @@ function StandingsInner() {
       <div className="card">
         <h2>{selectedSeason?.year||""} {selectedRound?.name||"Week"}</h2>
         <div className="responsive-table-wrap"><table className="table"><thead><tr><th>#</th><th>Player</th><th>Points</th><th>Correct</th><th>Wrong</th><th>Missed</th><th>Picks Made</th><th>Accuracy</th><th>Participation</th></tr></thead><tbody>
-          {standings.map((row,index)=><tr key={row.id}><td>{index+1}</td><td><button className="link-button" onClick={()=>setSelectedPlayerId(row.id)}><strong>{playerLabel(row)}</strong></button></td><td><strong>{row.points}</strong></td><td>{row.correct}</td><td>{row.wrong}</td><td>{row.missed}</td><td>{row.attempts}</td><td>{row.attempts?`${row.accuracy.toFixed(1)}%`:"—"}</td><td>{row.gamesPlayed?`${row.participation.toFixed(1)}%`:"—"}</td></tr>)}
+          {standings.map((row,index)=>{
+            const picksMade=weekStandingsPicksMadeDisplay({
+              weekCompleted: selectedRoundState==="COMPLETED",
+              gamesInWeek: selectedRoundRawGames.length,
+              submittedPicks: weekPickCounts[row.id] ?? 0,
+              scoredAttempts: row.attempts,
+            });
+            return <tr key={row.id}><td>{index+1}</td><td><button className="link-button" onClick={()=>setSelectedPlayerId(row.id)}><strong>{playerLabel(row)}</strong></button></td><td><strong>{row.points}</strong></td><td>{row.correct}</td><td>{row.wrong}</td><td>{row.missed}</td><td className={picksMade.showComplete?"picks-made-complete":undefined}>{picksMade.value}</td><td>{row.attempts?`${row.accuracy.toFixed(1)}%`:"—"}</td><td>{row.gamesPlayed?`${row.participation.toFixed(1)}%`:"—"}</td></tr>;
+          })}
         </tbody></table></div>
       </div>
 
