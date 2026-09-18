@@ -8,6 +8,12 @@ button { cursor: pointer; }
 .nav-inner { max-width:1120px; width:100%; margin:0 auto; padding:0 18px; display:flex; gap:18px; align-items:center; flex-wrap:wrap; }
 .brand { font-weight:800; margin-right:auto; }
 .nav-link { opacity:.95; }
+.nav-link.active {
+  text-decoration: underline;
+  text-decoration-color: #fff;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 4px;
+}
 .user-chip { display:flex; align-items:center; gap:4px; padding:7px 10px; border-radius:999px; background:rgba(255,255,255,.14); white-space:nowrap; }
 .user-chip span { opacity:.9; }
 .card { background:#fff; border:1px solid #d9e0e7; border-radius:14px; padding:18px; box-shadow:0 3px 10px rgba(0,0,0,.04); }

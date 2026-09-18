@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { signOut } from "firebase/auth";
 import { doc, onSnapshot } from "firebase/firestore";
 import { useEffect, useState } from "react";
@@ -8,7 +9,13 @@ import { auth, db } from "@/lib/firebase";
 import { useAuth } from "./AuthProvider";
 import { useAdminMode } from "./AdminModeProvider";
 
+function navLinkClass(pathname: string, href: string) {
+  const active = pathname === href || pathname.startsWith(`${href}/`);
+  return active ? "nav-link active" : "nav-link";
+}
+
 export function Nav() {
+  const pathname = usePathname();
   const { user, role } = useAuth();
   const { adminMode, setAdminMode } = useAdminMode();
   const [displayName, setDisplayName] = useState("");
@@ -43,10 +50,10 @@ export function Nav() {
 
         {user && (
           <>
-            <Link className="nav-link" href="/picks">Picks</Link>
-            <Link className="nav-link" href="/standings">Standings</Link>
-            <Link className="nav-link" href="/rules">Rules</Link>
-            <Link className="nav-link" href="/profile">Profile</Link>
+            <Link className={navLinkClass(pathname, "/picks")} href="/picks">Picks</Link>
+            <Link className={navLinkClass(pathname, "/standings")} href="/standings">Standings</Link>
+            <Link className={navLinkClass(pathname, "/rules")} href="/rules">Rules</Link>
+            <Link className={navLinkClass(pathname, "/profile")} href="/profile">Profile</Link>
 
             {role === "admin" && adminMode && (
               <Link className="nav-link" href="/admin">Admin</Link>
