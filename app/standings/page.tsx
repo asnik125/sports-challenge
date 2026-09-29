@@ -25,6 +25,7 @@ import {
   selectLatestPublishedRecap,
   type SeasonRecapCandidate,
 } from "@/lib/seasonStandingsRecap";
+import { formatSeasonTotalHeading, highestCompletedWeekNumber } from "@/lib/seasonTotalHeading";
 
 export default function StandingsPage() {
   return <RequireAuth><StandingsInner /></RequireAuth>;
@@ -137,6 +138,11 @@ function StandingsInner() {
   const effectiveNow=seasonNowMs(selectedSeason);
   const selectedRoundRawGames=useMemo(()=>games.filter(g=>g.roundId===roundId),[games,roundId]);
   const selectedRoundState=selectedRound&&selectedSeason?roundState(selectedRound,selectedRoundRawGames,selectedSeason):"UPCOMING";
+  const seasonTotalHeading=useMemo(()=>{
+    if(!seasonId || !selectedSeason) return formatSeasonTotalHeading(selectedSeason?.year, null);
+    const week=highestCompletedWeekNumber(rounds, games, selectedSeason, seasonId);
+    return formatSeasonTotalHeading(selectedSeason.year, week);
+  },[seasonId,selectedSeason,rounds,games]);
 
   // Unfinished weeks: counts come from a signed-in API (Admin SDK) that returns
   // only { userId → submittedCount }. Client Firestore still cannot read others'
@@ -446,7 +452,7 @@ function StandingsInner() {
 
     {mode==="season"&&<div className="season-dashboard">
       <div className="card season-standings-card">
-        <h2>{selectedSeason?.year||""} Season total</h2>
+        <h2>{seasonTotalHeading}</h2>
         <div className="responsive-table-wrap season-total-table-wrap"><table className="table season-total-table"><thead><tr><th>#</th><th>Player</th><th>Points</th><th>Correct</th><th>Wrong</th><th>Missed</th><th>Picks</th><th>Accuracy</th><th>Part.</th></tr></thead><tbody>
           {standings.map((row,index)=>{
             const movement=seasonRankMovement[row.id]||0;
