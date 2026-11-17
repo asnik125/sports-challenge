@@ -18,6 +18,15 @@ import {
 import { listSeasons, listTeams, toTimestamp } from "@/lib/data";
 import { seasonNowMs, TEST_GAME_RESULT_DELAY_MS } from "@/lib/testClock";
 import { browserTimeZone, formatLocalKickoff } from "@/lib/time";
+import {
+  applyPreviewKickoffEdits,
+  buildKickoffRevealFields,
+  previewKickoffInputValue,
+  previewKickoffLabel,
+  validatePreviewKickoffs,
+  withOriginalKickoffs,
+} from "@/lib/schedulePreviewEdit";
+import { ADMIN_SCHEDULE_TIME_ZONE } from "@/lib/vancouverTime";
 
 type EditState = {
   id: string;
@@ -34,6 +43,8 @@ type SchedulePreview = {
   homeAbbreviation: string;
   homeName: string;
   startTime: string;
+  originalStartTime: string;
+  kickoffEdited: boolean;
   awayTeamId?: string;
   homeTeamId?: string;
   matchError?: string;
@@ -58,7 +69,15 @@ function GamesInner() {
   const [msg, setMsg] = useState("");
   const [edit, setEdit] = useState<EditState>(null);
   const [preview, setPreview] = useState<SchedulePreview[]>([]);
+  const [previewEditing, setPreviewEditing] = useState(false);
+  const [previewDrafts, setPreviewDrafts] = useState<Record<string, string>>({});
   const [importBusy, setImportBusy] = useState(false);
+
+  function clearPreview() {
+    setPreview([]);
+    setPreviewEditing(false);
+    setPreviewDrafts({});
+  }
 
   async function loadGames(rid: string) {
     if (!rid) {
@@ -97,7 +116,7 @@ function GamesInner() {
   useEffect(() => {
     loadGames(roundId);
     setEdit(null);
-    setPreview([]);
+    clearPreview();
     setMsg("");
   }, [roundId]);
 
@@ -136,13 +155,20 @@ function GamesInner() {
       setMsg("Complete all fields and choose two different teams.");
       return;
     }
+    const startTime = toTimestamp(start);
+    const reveal = buildKickoffRevealFields(startTime.toDate().toISOString());
+    if (!reveal) {
+      setMsg("Choose a valid start time.");
+      return;
+    }
     await addDoc(collection(db, "games"), {
       leagueId: selectedRound.leagueId,
       seasonId: selectedRound.seasonId,
       roundId: selectedRound.id,
       awayTeamId: away,
       homeTeamId: home,
-      startTime: toTimestamp(start),
+      startTime,
+      resultRevealAt: Timestamp.fromMillis(reveal.resultRevealAtMs),
       awayScore: null,
       homeScore: null,
       status: "scheduled",
@@ -195,10 +221,17 @@ function GamesInner() {
       setEdit(null);
       return;
     }
+    const startTime = toTimestamp(edit.start);
+    const reveal = buildKickoffRevealFields(startTime.toDate().toISOString());
+    if (!reveal) {
+      setMsg("Choose two different teams and a valid start time.");
+      return;
+    }
     await updateDoc(doc(db, "games", edit.id), {
       awayTeamId: edit.awayTeamId,
       homeTeamId: edit.homeTeamId,
-      startTime: toTimestamp(edit.start),
+      startTime,
+      resultRevealAt: Timestamp.fromMillis(reveal.resultRevealAtMs),
     });
     setEdit(null);
     setMsg("Game updated.");
@@ -221,7 +254,7 @@ function GamesInner() {
       setMsg("Select a season/week first.");
       return;
     }
-    setImportBusy(true); setMsg(""); setPreview([]);
+    setImportBusy(true); setMsg(""); clearPreview();
     try {
       const response = await fetch(`/api/nfl/schedule?year=${contextYear}&week=${contextWeek}`, { cache: "no-store" });
       const payload = await response.json();
@@ -229,7 +262,18 @@ function GamesInner() {
       if (Number(payload.year) !== Number(contextYear) || Number(payload.week) !== Number(contextWeek)) {
         throw new Error("Schedule provider returned a different season/week. Import was blocked.");
       }
-      const normalized: SchedulePreview[] = (payload.games || []).map((game: SchedulePreview) => {
+      const matched = (payload.games || []).map((game: {
+        source: string;
+        sourceEventId: string;
+        awayAbbreviation: string;
+        awayName: string;
+        homeAbbreviation: string;
+        homeName: string;
+        startTime: string;
+        historicalFinal?: boolean;
+        historicalAwayScore?: number | null;
+        historicalHomeScore?: number | null;
+      }) => {
         const awayTeam = teamByAbbr[game.awayAbbreviation];
         const homeTeam = teamByAbbr[game.homeAbbreviation];
         return {
@@ -241,6 +285,7 @@ function GamesInner() {
             : undefined,
         };
       });
+      const normalized: SchedulePreview[] = withOriginalKickoffs(matched);
       setPreview(normalized);
       if (!normalized.length) setMsg(`No NFL games found for ${contextYear} ${selectedRound.name}.`);
     } catch (error: any) {
@@ -251,15 +296,52 @@ function GamesInner() {
     }
   }
 
+  function beginPreviewEdit() {
+    setPreviewDrafts(
+      Object.fromEntries(preview.map(game => [game.sourceEventId, previewKickoffInputValue(game.startTime)]))
+    );
+    setPreviewEditing(true);
+    setMsg("");
+  }
+
+  function cancelPreviewEdit() {
+    setPreviewEditing(false);
+    setPreviewDrafts({});
+    setMsg("");
+  }
+
+  function savePreviewEdit() {
+    const result = applyPreviewKickoffEdits(preview, previewDrafts);
+    if (!result.ok) {
+      setMsg(result.error);
+      return;
+    }
+    setPreview(result.games);
+    setPreviewEditing(false);
+    setPreviewDrafts({});
+    const editedCount = result.games.filter(game => game.kickoffEdited).length;
+    setMsg(
+      editedCount
+        ? `Preview updated · ${editedCount} kickoff${editedCount === 1 ? "" : "s"} modified. Changes are not saved until Import.`
+        : "Preview unchanged."
+    );
+  }
+
   async function importSchedule() {
     if (!selectedRound || !selectedSeason || !contextYear || !contextWeek) return;
-    if (!preview.length) return setMsg("Preview the selected week before importing.");
-    const invalid = preview.filter((g) => !g.awayTeamId || !g.homeTeamId || g.matchError);
-    if (invalid.length) return setMsg("Fix team matching before importing.");
+    if (previewEditing) {
+      return setMsg("Save or cancel schedule edits before importing.");
+    }
+    const gate = validatePreviewKickoffs(preview);
+    if (!gate.ok) return setMsg(gate.error);
 
     setImportBusy(true); setMsg("");
     try {
+      // Import uses the current in-memory preview (including Admin kickoff edits).
+      // It does not refetch nflverse.
       for (const game of preview) {
+        const times = buildKickoffRevealFields(game.startTime);
+        if (!times) throw new Error(`Invalid kickoff for ${game.sourceEventId}.`);
         const gameId = `espn-${game.sourceEventId}`;
         await setDoc(doc(db, "games", gameId), {
           leagueId: selectedRound.leagueId,
@@ -267,7 +349,7 @@ function GamesInner() {
           roundId: selectedRound.id,
           awayTeamId: game.awayTeamId,
           homeTeamId: game.homeTeamId,
-          startTime: Timestamp.fromDate(new Date(game.startTime)),
+          startTime: Timestamp.fromMillis(times.startMs),
           awayScore: null,
           homeScore: null,
           status: "scheduled",
@@ -278,7 +360,7 @@ function GamesInner() {
           historicalFinal: game.historicalFinal === true,
           historicalAwayScore: game.historicalAwayScore ?? null,
           historicalHomeScore: game.historicalHomeScore ?? null,
-          resultRevealAt: Timestamp.fromMillis(new Date(game.startTime).getTime() + TEST_GAME_RESULT_DELAY_MS),
+          resultRevealAt: Timestamp.fromMillis(times.resultRevealAtMs),
         }, { merge: true });
       }
 
@@ -302,9 +384,14 @@ function GamesInner() {
       }
 
       const count = preview.length;
-      setPreview([]);
+      const editedCount = preview.filter(game => game.kickoffEdited).length;
+      clearPreview();
       await loadGames(selectedRound.id);
-      setMsg(`✓ ${count} games imported into ${contextYear} ${selectedRound.name}. Re-importing this same week repairs/moves those schedule games into the correct week without duplicates.`);
+      setMsg(
+        `✓ ${count} games imported into ${contextYear} ${selectedRound.name}` +
+          (editedCount ? ` · ${editedCount} kickoff${editedCount === 1 ? "" : "s"} used Admin corrections` : "") +
+          `. Re-importing this same week repairs/moves those schedule games into the correct week without duplicates.`
+      );
     } catch (error: any) {
       console.error(error);
       setMsg(error.message || "NFL schedule import failed.");
@@ -345,15 +432,41 @@ function GamesInner() {
         <button className="btn secondary" onClick={previewSchedule} disabled={importBusy || !selectedRound}>
           {importBusy ? "Loading…" : importedGames.length ? "Preview / repair schedule" : "Preview schedule"}
         </button>
-        {preview.length > 0 && <button className="btn" onClick={importSchedule} disabled={importBusy}>Import {preview.length} games into {selectedRound?.name}</button>}
-        {preview.length > 0 && <button className="btn secondary" onClick={() => setPreview([])}>Cancel preview</button>}
+        {preview.length > 0 && <button className="btn" onClick={importSchedule} disabled={importBusy || previewEditing}>Import {preview.length} games into {selectedRound?.name}</button>}
+        {preview.length > 0 && <button className="btn secondary" onClick={clearPreview} disabled={importBusy}>Cancel preview</button>}
       </div>
 
       {preview.length > 0 && <div className="stack">
-        <div className="badge">PREVIEW ONLY · not saved yet</div>
-        <table className="table"><thead><tr><th>Away</th><th>Home</th><th>Kickoff (local)</th><th>Match</th></tr></thead><tbody>
+        <div className="row between">
+          <div className="badge">PREVIEW ONLY · not saved yet · times in {ADMIN_SCHEDULE_TIME_ZONE}</div>
+          {!previewEditing ? (
+            <button className="btn secondary" onClick={beginPreviewEdit} disabled={importBusy}>Edit schedule</button>
+          ) : (
+            <div className="row">
+              <button className="btn" onClick={savePreviewEdit} disabled={importBusy}>Save changes</button>
+              <button className="btn secondary" onClick={cancelPreviewEdit} disabled={importBusy}>Cancel</button>
+            </div>
+          )}
+        </div>
+        <table className="table"><thead><tr><th>Away</th><th>Home</th><th>Kickoff ({ADMIN_SCHEDULE_TIME_ZONE})</th><th>Match</th></tr></thead><tbody>
           {preview.map((game) => <tr key={game.sourceEventId}>
-            <td>{game.awayName}</td><td>{game.homeName}</td><td>{formatLocalKickoff(new Date(game.startTime))}</td>
+            <td>{game.awayName}</td>
+            <td>{game.homeName}</td>
+            <td>
+              {previewEditing ? (
+                <input
+                  className="input"
+                  type="datetime-local"
+                  value={previewDrafts[game.sourceEventId] ?? ""}
+                  onChange={e => setPreviewDrafts(current => ({ ...current, [game.sourceEventId]: e.target.value }))}
+                />
+              ) : (
+                <div className="row">
+                  <span>{previewKickoffLabel(game.startTime)}</span>
+                  {game.kickoffEdited && <span className="badge live">Modified</span>}
+                </div>
+              )}
+            </td>
             <td>{game.matchError ? <span className="badge live">{game.matchError}</span> : <span className="badge success">Ready{game.historicalFinal ? ` · Final ${game.historicalAwayScore}–${game.historicalHomeScore}` : ""}</span>}</td>
           </tr>)}
         </tbody></table>
