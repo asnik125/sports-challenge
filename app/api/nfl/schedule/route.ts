@@ -87,6 +87,34 @@ export async function GET(request: NextRequest) {
     );
   }
 
+  const qaMock =
+    process.env.NEXT_PUBLIC_USE_FIREBASE_EMULATOR === "true" &&
+    String(process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID || process.env.FIREBASE_ADMIN_PROJECT_ID || "").startsWith("demo-");
+  if (qaMock) {
+    const games = Array.from({ length: 16 }, (_, gameIndex) => {
+      const completed = week < 17 || gameIndex === 0;
+      return {
+        source: "nflverse",
+        sourceEventId: `${year}_${String(week).padStart(2, "0")}_${gameIndex}`,
+        awayAbbreviation: "ARI",
+        awayName: "ARI",
+        homeAbbreviation: "ATL",
+        homeName: "ATL",
+        startTime: new Date(Date.now() - (week < 17 ? 24 : 12) * 60 * 60 * 1000).toISOString(),
+        historicalFinal: completed,
+        historicalAwayScore: completed ? 24 : null,
+        historicalHomeScore: completed ? 17 : null,
+      };
+    });
+    return NextResponse.json({
+      league: "NFL",
+      provider: "qa-mock",
+      year,
+      week,
+      games,
+    });
+  }
+
   const url =
     "https://raw.githubusercontent.com/nflverse/nfldata/master/data/games.csv";
 

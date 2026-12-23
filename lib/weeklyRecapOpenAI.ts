@@ -78,6 +78,21 @@ export async function generateWeeklyRecapText(opts: {
   fetchImpl?: typeof fetch;
 }): Promise<{ text: string; model: string; requestCount: number }> {
   const apiKey = opts.apiKey ?? process.env.OPENAI_API_KEY;
+  const qaMock =
+    opts.apiKey === undefined &&
+    !process.env.OPENAI_API_KEY &&
+    process.env.NEXT_PUBLIC_USE_FIREBASE_EMULATOR === "true" &&
+    String(process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID || process.env.FIREBASE_ADMIN_PROJECT_ID || "").startsWith("demo-");
+  if (qaMock) {
+    const leader = opts.facts?.seasonLeaders?.players?.[0]?.displayName
+      || opts.facts?.weeklyWinners?.players?.[0]?.displayName
+      || "the weekly leader";
+    return {
+      text: `QA MOCK RECAP: Week ${opts.facts.weekNumber} is complete. ${leader} is featured in this ${opts.tone} recap.`,
+      model: "qa-mock",
+      requestCount: 0,
+    };
+  }
   if (!apiKey) {
     throw Object.assign(new Error("OpenAI API key is not configured."), { status: 503 });
   }

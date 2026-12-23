@@ -2,6 +2,13 @@ node_modules
 .next
 .env.local
 .env
+.env.emulator
+qa-artifacts/*
+!qa-artifacts/browser-baseline/
+qa-artifacts/browser-baseline/*
+!qa-artifacts/browser-baseline/expected-values.json
+backup-work/
+*.backup.bin
 .DS_Store
 firebase-debug.log
 firestore-debug.log

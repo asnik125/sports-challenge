@@ -121,7 +121,9 @@ function ProfileInner() {
 
       if (nameChanged) {
         await updateProfile(user, { displayName: nextName });
-        await setDoc(doc(db, "profiles", user.uid), { displayName: nextName }, { merge: true });
+        const token = await user.getIdToken();
+        const { authedJson } = await import("@/lib/authedFetch");
+        await authedJson(token, "/api/profile", { body: { displayName: nextName } });
       }
 
       if (emailChanged) {

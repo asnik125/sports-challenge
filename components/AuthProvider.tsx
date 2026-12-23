@@ -23,10 +23,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     let unsubscribeProfile: (() => void) | undefined;
+    let activeUid: string | null = null;
 
     const unsubscribeAuth = onAuthStateChanged(auth, (user) => {
       unsubscribeProfile?.();
       unsubscribeProfile = undefined;
+      activeUid = user?.uid ?? null;
 
       if (!user) {
         setState({ user: null, role: null, loading: false });
@@ -38,16 +40,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       unsubscribeProfile = onSnapshot(
         doc(db, "profiles", user.uid),
         (snap) => {
+          if (activeUid !== user.uid) return;
+
+          // Cache-only misses are not proof that the profile is absent.
           if (!snap.exists()) {
-            // Auth can succeed even if profile creation was interrupted by a
-            // network/app interruption. Keep the player usable and repair the
-            // missing Firestore profile in the background.
+            if (snap.metadata.fromCache) return;
             setState({ user, role: "player", loading: false });
             ensureProfile(
-              user.uid,
+              user,
               user.email || "",
               user.displayName || user.email?.split("@")[0] || "Player"
             ).catch((error) => {
+              if (activeUid !== user.uid) return;
               console.error("Missing profile recovery failed:", error);
             });
             return;

@@ -17,6 +17,18 @@ service cloud.firestore {
       return get(/databases/$(database)/documents/games/$(gameId));
     }
 
+    function preferenceUpdateOnly() {
+      return request.resource.data.diff(resource.data).affectedKeys()
+        .hasOnly([
+          "reminderTuesday",
+          "reminderThursday",
+          "reminderEmailEnabled",
+          "timeZone",
+          "rulesShown",
+          "rulesShownAt"
+        ]);
+    }
+
     function seasonDocForGame(gameId) {
       return get(/databases/$(database)/documents/seasons/$(gameDoc(gameId).data.seasonId));
     }
@@ -31,42 +43,22 @@ service cloud.firestore {
         : request.time;
     }
 
-    function testRoundIsOpen(gameId) {
-      let game = gameDoc(gameId);
-      let season = seasonDocForGame(gameId);
-      let round = get(/databases/$(database)/documents/rounds/$(game.data.roundId));
-
-      let mode = season.data.get("mode", "live");
-      let testNow = season.data.get("testNow", null);
-      let testOpenAt = round.data.get("testOpenAt", null);
-
-      return mode != "test"
-        || (
-          testNow != null
-          && testOpenAt != null
-          && testNow >= testOpenAt
-        );
-    }
-
     function gameHasStarted(gameId) {
       return effectiveNowForGame(gameId) >= gameDoc(gameId).data.startTime;
     }
 
     match /profiles/{uid} {
       // Own profile or admin only — prevents email/PII leakage to other players.
-      // Standings loads a safe directory via /api/players/directory instead.
+      // Standings loads a safe directory via the authenticated cache path.
       allow read: if signedIn() && (request.auth.uid == uid || isAdmin());
-      allow create: if signedIn()
+      allow create: if false;
+      allow update: if signedIn()
         && request.auth.uid == uid
-        && request.resource.data.role == "player"
-        && request.resource.data.hidden != true;
-      allow update: if isAdmin() || (
-        signedIn()
-        && request.auth.uid == uid
+        && preferenceUpdateOnly()
         && request.resource.data.role == resource.data.role
         && request.resource.data.hidden == resource.data.hidden
-      );
-      allow delete: if isAdmin();
+        && request.resource.data.displayName == resource.data.displayName;
+      allow delete: if false;
     }
 
 
@@ -93,17 +85,17 @@ service cloud.firestore {
 
     match /seasons/{id} {
       allow read: if signedIn();
-      allow write: if isAdmin();
+      allow write: if false;
     }
 
     match /rounds/{id} {
       allow read: if signedIn();
-      allow write: if isAdmin();
+      allow write: if false;
     }
 
     match /games/{gameId} {
       allow read: if signedIn();
-      allow write: if isAdmin();
+      allow write: if false;
     }
 
     // Weekly Standings Recap drafts/published prose. Isolated from scoring data.
@@ -114,7 +106,26 @@ service cloud.firestore {
         && resource != null
         && resource.data.status == "published"
       );
-      allow create, update, delete: if isAdmin();
+      // Recap writes go through authenticated Admin APIs so the standings
+      // session cache can refresh published recap content.
+      allow create, update, delete: if false;
+    }
+
+    // Server-owned weekly standings cache. Clients cannot read or write.
+    match /standingsCache/{seasonId} {
+      allow read, write: if false;
+      match /weeks/{roundId} {
+        allow read, write: if false;
+      }
+      match /pending/{pendingId} {
+        allow read, write: if false;
+      }
+      match /recapFacts/{roundId} {
+        allow read, write: if false;
+      }
+      match /locks/{lockId} {
+        allow read, write: if false;
+      }
     }
 
     match /picks/{pickId} {
@@ -124,20 +135,7 @@ service cloud.firestore {
       );
 
       allow delete: if false;
-
-      allow create: if signedIn()
-        && request.resource.data.userId == request.auth.uid
-        && request.resource.data.gameId is string
-        && exists(/databases/$(database)/documents/games/$(request.resource.data.gameId))
-        && testRoundIsOpen(request.resource.data.gameId)
-        && !gameHasStarted(request.resource.data.gameId);
-
-      allow update: if signedIn()
-        && resource.data.userId == request.auth.uid
-        && request.resource.data.userId == resource.data.userId
-        && request.resource.data.gameId == resource.data.gameId
-        && testRoundIsOpen(resource.data.gameId)
-        && !gameHasStarted(resource.data.gameId);
+      allow create, update: if false;
     }
   }
 }

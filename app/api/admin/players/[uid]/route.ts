@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { adminAuth, adminDb } from "@/lib/firebaseAdmin";
 import { requireAdmin } from "@/lib/requireAdmin";
+import { writeThenUpdateCache } from "@/lib/standingsWeeklyCacheStore";
 
 export const runtime = "nodejs";
 
@@ -39,7 +40,27 @@ export async function POST(
     }
 
     await adminAuth().deleteUser(uid);
-    await targetRef.delete();
+    const seasons = await adminDb().collection("seasons").get();
+    const removeProfile = async () => {
+      await targetRef.delete();
+    };
+    if (seasons.empty) {
+      await removeProfile();
+    } else {
+      const [first, ...rest] = seasons.docs;
+      await writeThenUpdateCache(
+        adminDb(),
+        { type: "profile", seasonId: first.id, reason: "admin-player-delete" },
+        removeProfile
+      );
+      for (const season of rest) {
+        await writeThenUpdateCache(
+          adminDb(),
+          { type: "profile", seasonId: season.id, reason: "admin-player-delete" },
+          async () => undefined
+        );
+      }
+    }
 
     return NextResponse.json({ ok: true });
   } catch (error: any) {

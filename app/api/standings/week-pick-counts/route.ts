@@ -28,9 +28,17 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: "roundId is required." }, { status: 400 });
     }
 
-    const snap = await adminDb().collection("picks").where("roundId", "==", roundId).get();
-    // Pass only userId into the aggregator so selection fields never enter the payload path.
-    const pickUserIds = snap.docs.map(doc => ({ userId: doc.data()?.userId }));
+    const roundSnap = await adminDb().collection("rounds").doc(roundId).get();
+    if (!roundSnap.exists) {
+      return NextResponse.json({ error: "Round not found." }, { status: 404 });
+    }
+    const seasonId = String(roundSnap.data()?.seasonId || "");
+    const { ensureSeasonStandingsCache } = await import("@/lib/standingsWeeklyCacheStore");
+    const ensured = await ensureSeasonStandingsCache(adminDb(), seasonId);
+    const week = ensured.weeks.find(item => item.roundId === roundId);
+    const pickUserIds = Object.entries(week?.players || {}).flatMap(([userId, metrics]) =>
+      Array.from({ length: Number(metrics.submittedPicks || 0) }, () => ({ userId }))
+    );
     const payload = buildWeekPickCountsPayload(pickUserIds);
 
     return NextResponse.json(payload);

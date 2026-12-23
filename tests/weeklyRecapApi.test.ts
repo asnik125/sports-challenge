@@ -44,11 +44,13 @@ describe("Weekly recap API contracts", () => {
     assert.equal(standings.includes("OPENAI_API_KEY"), false);
     assert.equal(standings.includes("openai.com"), false);
     assert.equal(component.includes("openai"), false);
-    assert.ok(standings.includes("weeklyRecaps"));
-    assert.ok(standings.includes("publishedText"));
-    assert.ok(standings.includes("selectLatestPublishedRecap"));
+    const rules = await fs.readFile(path.join(root, "firestore.rules"), "utf8");
+    const recapBlock = rules.slice(rules.indexOf("match /weeklyRecaps/{id}"));
+    assert.ok(recapBlock.includes("allow create, update, delete: if false;"));
+    assert.ok(standings.includes("/api/standings/cache"));
+    assert.ok(standings.includes("publishedRecap"));
     assert.ok(standings.includes("SeasonKickoffCard"));
-    assert.ok(standings.includes("availableRoundKey"));
+    assert.ok(standings.includes("WeeklyStandingsRecap"));
     assert.equal(standings.includes("draftText"), false);
     assert.equal(standings.includes("previewRecap"), false);
     assert.equal(standings.includes("showTone"), false);

@@ -105,8 +105,8 @@ async function main() {
     );
     await assertFails(deleteDoc(doc(playerDb, "weeklyRecaps", "week-published")));
 
-    // Admin create/update/delete → allowed
-    await assertSucceeds(
+    // Admin client create/update/delete → denied. Recap writes use Admin APIs.
+    await assertFails(
       setDoc(doc(adminDb, "weeklyRecaps", "admin-create"), {
         seasonId: "s1",
         roundId: "admin-create",
@@ -114,12 +114,12 @@ async function main() {
         draftText: "created by admin",
       })
     );
-    await assertSucceeds(
-      updateDoc(doc(adminDb, "weeklyRecaps", "admin-create"), {
-        draftText: "updated by admin",
+    await assertFails(
+      updateDoc(doc(adminDb, "weeklyRecaps", "week-published"), {
+        publishedText: "stale bypass",
       })
     );
-    await assertSucceeds(deleteDoc(doc(adminDb, "weeklyRecaps", "admin-create")));
+    await assertFails(deleteDoc(doc(adminDb, "weeklyRecaps", "week-published")));
 
     // Extra: player cannot read missing doc (no broaden)
     await assertFails(getDoc(doc(playerDb, "weeklyRecaps", "still-missing")));

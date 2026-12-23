@@ -90,12 +90,12 @@ describe("Week pick counts API security/contracts", () => {
 
     assert.ok(source.includes("verifyIdToken"));
     assert.ok(source.includes("buildWeekPickCountsPayload"));
-    assert.ok(source.includes('where("roundId", "==", roundId)'));
+    assert.ok(source.includes("ensureSeasonStandingsCache"));
     assert.ok(source.includes("Not authenticated."));
     // Must not serialize pick selection fields into the response.
     assert.equal(source.includes("selectedTeamId"), false);
     assert.equal(/NextResponse\.json\(\s*\{[^}]*gameId/.test(source), false);
-    assert.ok(source.includes("userId: doc.data()?.userId"));
+    assert.ok(source.includes("submittedPicks"));
   });
 
   it("Standings page uses counts endpoint only for unfinished weeks", async () => {
@@ -106,8 +106,8 @@ describe("Week pick counts API security/contracts", () => {
       "utf8"
     );
 
-    assert.ok(standings.includes("/api/standings/week-pick-counts"));
-    assert.ok(standings.includes('selectedRoundState==="COMPLETED"'));
+    assert.ok(standings.includes("/api/standings/cache"));
+    assert.ok(standings.includes('selectedRoundState!=="COMPLETED"') || standings.includes('selectedRoundState==="COMPLETED"'));
     assert.ok(standings.includes("weekPickCounts"));
     assert.ok(standings.includes("weekStandingsPicksMadeDisplay"));
     // Completed weeks still use scored attempts, not the counts map alone.

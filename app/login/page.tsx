@@ -36,7 +36,7 @@ export default function LoginPage() {
   useEffect(() => {
     if (loading || !user || submitting) return;
     ensureProfile(
-      user.uid,
+      user,
       user.email || "",
       user.displayName || user.email?.split("@")[0] || "Player"
     )
@@ -81,7 +81,7 @@ export default function LoginPage() {
         newAccountCreated = true;
         await updateProfile(credential.user, { displayName: nextName });
         await ensureProfile(
-          credential.user.uid,
+          credential.user,
           email,
           nextName
         );
@@ -91,7 +91,7 @@ export default function LoginPage() {
       } else {
         const credential = await signInWithEmailAndPassword(auth, email, password);
         await ensureProfile(
-          credential.user.uid,
+          credential.user,
           credential.user.email || email,
           credential.user.displayName || email.split("@")[0]
         );

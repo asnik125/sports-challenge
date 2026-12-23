@@ -8,7 +8,20 @@
     "start": "env -u OPENAI_API_KEY next start",
     "lint": "next lint",
     "test": "tsx --test tests/*.test.ts",
-    "test:rules:weeklyRecap": "firebase emulators:exec --only firestore \"npx tsx tests/weeklyRecapRules.verify.ts\""
+    "test:rules:weeklyRecap": "firebase emulators:exec --only firestore --project demo-sports-challenge-qa \"npx tsx tests/weeklyRecapRules.verify.ts\"",
+    "emulators": "firebase emulators:start --only auth,firestore --project demo-sports-challenge-qa",
+    "qa:emulator": "bash scripts/qa/with-emulator.sh",
+    "test:qa": "bash scripts/qa/with-emulator.sh npx tsx tests/qaRegression.verify.ts && bash scripts/qa/with-emulator.sh npx tsx tests/firestorePrivacyRules.verify.ts && bash scripts/qa/with-emulator.sh npx tsx tests/weeklyRecapRules.verify.ts",
+    "qa:measure": "bash scripts/qa/with-emulator.sh npx tsx scripts/qa/measureStandingsReads.ts",
+    "qa:measure:cache": "bash scripts/qa/with-emulator.sh npx tsx scripts/qa/measureStandingsCacheReads.ts",
+    "test:cache": "tsx --test tests/standingsWeeklyCache.test.ts",
+    "test:cache:emulator": "bash scripts/qa/with-emulator.sh npx tsx tests/standingsWeeklyCache.verify.ts",
+    "test:cache:phase3": "bash scripts/qa/with-emulator.sh npx tsx tests/standingsCachePhase3.verify.ts",
+    "qa:measure:phase3": "bash scripts/qa/with-emulator.sh npx tsx scripts/qa/measurePhase3Cache.ts",
+    "test:backup": "tsx --test tests/backupGuards.test.ts",
+    "backup:budget": "tsx scripts/backup/cliBudgetPlan.ts",
+    "test:backup:emulator": "bash scripts/backup/run-backup-restore-verify.sh",
+    "backup:preflight": "tsx scripts/backup/cliPreflight.ts"
   },
   "dependencies": {
     "@vercel/analytics": "^2.0.1",
@@ -23,6 +36,7 @@
     "@types/node": "latest",
     "@types/react": "latest",
     "@types/react-dom": "latest",
+    "firebase-tools": "^16.0.1",
     "tsx": "^4.19.3",
     "typescript": "latest"
   }

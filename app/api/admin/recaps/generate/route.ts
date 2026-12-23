@@ -1,45 +1,30 @@
-import type { Firestore } from "firebase-admin/firestore";
 import { NextResponse } from "next/server";
 import { adminDb } from "@/lib/firebaseAdmin";
 import { requireAdmin } from "@/lib/requireAdmin";
-import { seasonNowMs } from "@/lib/testClock";
 import {
   assertRecapGenerationAllowed,
-  buildWeeklyRecapFacts,
   isVisibleRecapProfile,
   type RecapGame,
-  type RecapPick,
   type RecapProfile,
   type RecapRound,
 } from "@/lib/weeklyRecapFacts";
 import { generateWeeklyRecapText } from "@/lib/weeklyRecapOpenAI";
 import { persistRecapDraft, WEEKLY_RECAPS_COLLECTION } from "@/lib/weeklyRecapPersist";
 import { parseRecapTone } from "@/lib/weeklyRecapTone";
+import {
+  ensureSeasonStandingsCache,
+  readCachedRecapFacts,
+  writeCachedRecapFacts,
+} from "@/lib/standingsWeeklyCacheStore";
+import {
+  buildWeeklyRecapFactsFromCache,
+  recapFactsSourceKey,
+} from "@/lib/weeklyRecapFactsCache";
+import type { WeeklyRecapFacts } from "@/lib/weeklyRecapFacts";
 
 export const runtime = "nodejs";
 
 export { WEEKLY_RECAPS_COLLECTION };
-
-async function loadPicksForGames(db: Firestore, games: RecapGame[]): Promise<RecapPick[]> {
-  const gameIds = games.map(g => g.id);
-  const pickDocs: RecapPick[] = [];
-
-  for (let i = 0; i < gameIds.length; i += 30) {
-    const chunk = gameIds.slice(i, i + 30);
-    if (!chunk.length) continue;
-    const snap = await db.collection("picks").where("gameId", "in", chunk).get();
-    snap.docs.forEach(doc => {
-      const data = doc.data();
-      pickDocs.push({
-        userId: String(data.userId),
-        gameId: String(data.gameId),
-        selectedTeamId: String(data.selectedTeamId),
-      });
-    });
-  }
-
-  return pickDocs;
-}
 
 export async function POST(request: Request) {
   try {
@@ -93,8 +78,6 @@ export async function POST(request: Request) {
       ...doc.data(),
     })) as RecapGame[];
 
-    const picks = await loadPicksForGames(db, games);
-
     const seasonRounds = roundsSnap.docs.map(doc => ({
       id: doc.id,
       ...doc.data(),
@@ -112,15 +95,29 @@ export async function POST(request: Request) {
       })
       .filter(isVisibleRecapProfile);
 
-    const facts = buildWeeklyRecapFacts({
-      round,
-      season,
-      seasonRounds,
-      profiles,
-      games,
-      picks,
-      effectiveNow: seasonNowMs(season),
+    const ensured = await ensureSeasonStandingsCache(db, round.seasonId);
+    const sourceKey = recapFactsSourceKey({
+      weeks: ensured.weeks,
+      weekNumber: Number(round.number) || 0,
+      profileRevision: ensured.meta.profileRevision,
     });
+    const cachedFacts = await readCachedRecapFacts(db, round.seasonId, roundId);
+    let facts: WeeklyRecapFacts;
+    let factsReused = false;
+    if (cachedFacts && cachedFacts.sourceKey === sourceKey) {
+      facts = cachedFacts.facts as WeeklyRecapFacts;
+      factsReused = true;
+    } else {
+      facts = buildWeeklyRecapFactsFromCache({
+        round,
+        season,
+        seasonRounds,
+        profiles,
+        games,
+        weeks: ensured.weeks,
+      });
+      await writeCachedRecapFacts(db, round.seasonId, roundId, sourceKey, facts);
+    }
 
     let generated: { text: string; model: string };
     try {
@@ -153,6 +150,7 @@ export async function POST(request: Request) {
       status: saved.status,
       publishedText: saved.publishedText,
       factsSnapshot: facts,
+      factsReused,
       writeCollection: WEEKLY_RECAPS_COLLECTION,
     });
   } catch (error: any) {

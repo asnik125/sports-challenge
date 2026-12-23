@@ -1,8 +1,8 @@
 "use client";
 import { useState } from "react";
 import { RequireAuth } from "@/components/RequireAuth";
-import { db } from "@/lib/firebase";
-import { doc, setDoc } from "firebase/firestore";
+import { auth } from "@/lib/firebase";
+import { authedJson } from "@/lib/authedFetch";
 
 export default function SetupPage() {
   return <RequireAuth admin><SetupInner/></RequireAuth>;
@@ -16,23 +16,14 @@ function SetupInner() {
 
   async function create() {
     setMessage("Creating…");
-    await setDoc(doc(db,"leagues","nfl"),{name:"NFL",code:"NFL",sport:"American Football",active:true},{merge:true});
-    const seasonId=`nfl-${year}`;
-    await setDoc(doc(db,"seasons",seasonId),{
-      leagueId:"nfl",
-      name:`NFL ${year}`,
-      year,
-      active:true,
-      mode:testMode ? "test" : "live",
-      ...(testMode ? { testNow: null } : {})
-    },{merge:true});
-
-    for(let i=1;i<=weeks;i++){
-      await setDoc(doc(db,"rounds",`${seasonId}-week-${i}`),{
-        leagueId:"nfl", seasonId, name:`Week ${i}`, number:i, published:false
-      },{merge:true});
+    try {
+      const token = await auth.currentUser?.getIdToken();
+      if (!token) throw new Error("Not authenticated.");
+      await authedJson(token, "/api/admin/setup", { body: { year, weeks, testMode } });
+      setMessage(`NFL ${year} created with ${weeks} weeks${testMode ? " in TEST mode" : ""}.`);
+    } catch (error: any) {
+      setMessage(error?.message || "Could not create season.");
     }
-    setMessage(`NFL ${year} created with ${weeks} weeks${testMode ? " in TEST mode" : ""}.`);
   }
 
   return <div className="card stack">

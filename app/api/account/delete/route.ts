@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { FieldValue } from "firebase-admin/firestore";
 import { adminAuth, adminDb } from "@/lib/firebaseAdmin";
+import { writeThenUpdateCache } from "@/lib/standingsWeeklyCacheStore";
 
 export const runtime = "nodejs";
 
@@ -33,16 +34,36 @@ export async function POST(request: Request) {
       );
     }
 
-    await profileRef.set({
-      displayName: "Deleted player",
-      email: FieldValue.delete(),
-      timeZone: FieldValue.delete(),
-      reminderEmailEnabled: false,
-      hidden: false,
-      role: "player",
-      deleted: true,
-      deletedAt: FieldValue.serverTimestamp(),
-    }, { merge: true });
+    const seasons = await adminDb().collection("seasons").get();
+    const anonymize = async () => {
+      await profileRef.set({
+        displayName: "Deleted player",
+        email: FieldValue.delete(),
+        timeZone: FieldValue.delete(),
+        reminderEmailEnabled: false,
+        hidden: false,
+        role: "player",
+        deleted: true,
+        deletedAt: FieldValue.serverTimestamp(),
+      }, { merge: true });
+    };
+    if (seasons.empty) {
+      await anonymize();
+    } else {
+      const [first, ...rest] = seasons.docs;
+      await writeThenUpdateCache(
+        adminDb(),
+        { type: "profile", seasonId: first.id, reason: "account-delete" },
+        anonymize
+      );
+      for (const season of rest) {
+        await writeThenUpdateCache(
+          adminDb(),
+          { type: "profile", seasonId: season.id, reason: "account-delete" },
+          async () => undefined
+        );
+      }
+    }
 
     try {
       await adminAuth().deleteUser(decoded.uid);

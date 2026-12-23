@@ -1,31 +1,42 @@
 import {
-  collection, doc, getDoc, getDocs, orderBy, query, setDoc, updateDoc,
-  where, serverTimestamp, Timestamp
+  collection, doc, getDoc, getDocFromServer, getDocs, orderBy, query, updateDoc,
+  where, Timestamp
 } from "firebase/firestore";
-import { db } from "./firebase";
+import type { User } from "firebase/auth";
+import { auth, db } from "./firebase";
+import { authedJson } from "./authedFetch";
 import { NFL_TEAMS } from "./nflTeams";
 import { getTestToolsEnabled } from "./features";
 
-export async function ensureProfile(uid: string, email: string, displayName: string) {
-  const ref = doc(db, "profiles", uid);
-  const snap = await getDoc(ref);
-  if (!snap.exists()) {
-    await setDoc(ref, {
-      displayName,
-      email,
-      role: "player",
-      hidden: false,
-      reminderTuesday: true,
-      reminderThursday: true,
-      reminderEmailEnabled: true,
-      rulesShown: false,
+let ensureProfileInflight: Promise<void> | null = null;
+
+export async function ensureProfile(user: User, email: string, displayName: string) {
+  if (ensureProfileInflight) return ensureProfileInflight;
+  ensureProfileInflight = (async () => {
+    await auth.authStateReady();
+    const current = auth.currentUser;
+    if (!current || current.uid !== user.uid) {
+      throw Object.assign(new Error("Not authenticated."), { status: 401 });
+    }
+
+    const snap = await getDocFromServer(doc(db, "profiles", user.uid));
+    if (snap.exists()) return;
+
+    const token = await current.getIdToken();
+    await authedJson(token, "/api/profile", {
+      body: { displayName, email, created: true },
     });
-  } else {
-    await setDoc(ref, { displayName, email }, { merge: true });
+  })();
+
+  try {
+    await ensureProfileInflight;
+  } finally {
+    ensureProfileInflight = null;
   }
 }
 
 export async function seedNFLTeams() {
+  const { setDoc } = await import("firebase/firestore");
   await setDoc(doc(db, "leagues", "nfl"), {
     name: "NFL",
     code: "NFL",
@@ -98,12 +109,11 @@ export async function savePick(params: {
   // Firestore Security Rules are the source of truth for week-open and kickoff-lock
   // validation. Avoid extra game/season/round reads on every click so saving a pick
   // requires only the write itself.
-  const pickId = `${params.userId}_${params.gameId}`;
-  await setDoc(doc(db, "picks", pickId), {
-    ...params,
-    updatedAt: serverTimestamp(),
-    createdAt: serverTimestamp()
-  }, { merge: true });
+  const token = await auth.currentUser?.getIdToken();
+  if (!token) {
+    throw Object.assign(new Error("Not authenticated."), { code: "permission-denied" });
+  }
+  await authedJson(token, "/api/picks", { body: params });
 }
 
 export async function getUserPicks(userId: string, roundId: string) {

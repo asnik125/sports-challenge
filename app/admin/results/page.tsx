@@ -2,7 +2,8 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { RequireAuth } from "@/components/RequireAuth";
-import { db } from "@/lib/firebase";
+import { auth, db } from "@/lib/firebase";
+import { authedJson } from "@/lib/authedFetch";
 import { browserTimeZone, formatLocalKickoff } from "@/lib/time";
 import { winnerTeamId } from "@/lib/scoring";
 import { materializeGame, seasonNowMs } from "@/lib/testClock";
@@ -154,11 +155,10 @@ function ResultsInner() {
       const ok = window.confirm("This game is already final. Update the final score?");
       if (!ok) return;
     }
-    await updateDoc(doc(db, "games", game.id), {
-      awayScore,
-      homeScore,
-      status: "final",
-      finalizedAt: serverTimestamp(),
+    const token = await auth.currentUser?.getIdToken();
+    if (!token) throw new Error("Not authenticated.");
+    await authedJson(token, "/api/admin/games/result", {
+      body: { gameId: game.id, awayScore, homeScore },
     });
     setMessage("Final score saved.");
     await loadGames();
@@ -250,38 +250,14 @@ function ResultsInner() {
       let skippedFinal = 0;
       let skippedOther = 0;
 
-      for (const row of candidates) {
-        const ref = doc(db, "games", row.localGameId);
-        const liveSnap = await getDoc(ref);
-        if (!liveSnap.exists()) {
-          skippedOther++;
-          continue;
-        }
-        const data = liveSnap.data() as any;
-        const liveLocal: LocalGameForSync = {
-          id: liveSnap.id,
-          status: data.status,
-          awayScore: data.awayScore ?? null,
-          homeScore: data.homeScore ?? null,
-          sourceEventId: data.sourceEventId ?? null,
-          startTimeMs: data.startTime?.toMillis?.() ?? 0,
-        };
-
-        const gate = revalidateApplyCandidate(liveLocal, row, Date.now());
-        if (!gate.ok) {
-          if (gate.reason === "became_final") skippedFinal++;
-          else skippedOther++;
-          continue;
-        }
-
-        await updateDoc(ref, {
-          awayScore: gate.awayScore,
-          homeScore: gate.homeScore,
-          status: "final",
-          finalizedAt: serverTimestamp(),
-        });
-        applied++;
-      }
+      const token = await auth.currentUser?.getIdToken();
+      if (!token) throw new Error("Not authenticated.");
+      const appliedResult = await authedJson(token, "/api/admin/games/sync-apply", {
+        body: { candidates },
+      });
+      applied = Number(appliedResult.applied || 0);
+      skippedFinal = Number(appliedResult.skippedFinal || 0);
+      skippedOther = Number(appliedResult.skippedOther || 0);
 
       setSyncPreview(null);
       await loadGames();

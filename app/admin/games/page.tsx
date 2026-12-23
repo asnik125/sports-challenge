@@ -2,7 +2,8 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { RequireAuth } from "@/components/RequireAuth";
-import { db } from "@/lib/firebase";
+import { auth, db } from "@/lib/firebase";
+import { authedJson } from "@/lib/authedFetch";
 import {
   addDoc,
   collection,
@@ -161,18 +162,27 @@ function GamesInner() {
       setMsg("Choose a valid start time.");
       return;
     }
-    await addDoc(collection(db, "games"), {
-      leagueId: selectedRound.leagueId,
-      seasonId: selectedRound.seasonId,
-      roundId: selectedRound.id,
-      awayTeamId: away,
-      homeTeamId: home,
-      startTime,
-      resultRevealAt: Timestamp.fromMillis(reveal.resultRevealAtMs),
-      awayScore: null,
-      homeScore: null,
-      status: "scheduled",
-      source: "manual",
+    const token = await auth.currentUser?.getIdToken();
+    if (!token) throw new Error("Not authenticated.");
+    const gameId = `manual-${selectedRound.id}-${Date.now()}`;
+    await authedJson(token, "/api/admin/games", {
+      body: {
+        action: "create",
+        gameId,
+        game: {
+          leagueId: selectedRound.leagueId,
+          seasonId: selectedRound.seasonId,
+          roundId: selectedRound.id,
+          awayTeamId: away,
+          homeTeamId: home,
+          startTimeMs: startTime.toMillis(),
+          resultRevealAtMs: reveal.resultRevealAtMs,
+          awayScore: null,
+          homeScore: null,
+          status: "scheduled",
+          source: "manual",
+        },
+      },
     });
     setAway(""); setHome(""); setStart("");
     setMsg(`Game added to ${selectedRound.name}.`);
@@ -181,7 +191,9 @@ function GamesInner() {
 
   async function publish() {
     if (!selectedRound) return;
-    await updateDoc(doc(db, "rounds", selectedRound.id), { published: true });
+    const token = await auth.currentUser?.getIdToken();
+    if (!token) throw new Error("Not authenticated.");
+    await authedJson(token, "/api/admin/rounds", { body: { roundId: selectedRound.id, patch: { published: true } } });
     setRounds((rows) => rows.map((r) => r.id === selectedRound.id ? { ...r, published: true } : r));
     setMsg(`${selectedRound.name} published.`);
   }
@@ -194,7 +206,9 @@ function GamesInner() {
       return;
     }
     if (!window.confirm(`Unpublish ${selectedRound.name}?`)) return;
-    await updateDoc(doc(db, "rounds", selectedRound.id), { published: false });
+    const token = await auth.currentUser?.getIdToken();
+    if (!token) throw new Error("Not authenticated.");
+    await authedJson(token, "/api/admin/rounds", { body: { roundId: selectedRound.id, patch: { published: false } } });
     setRounds((rows) => rows.map((r) => r.id === selectedRound.id ? { ...r, published: false } : r));
     setMsg(`${selectedRound.name} unpublished.`);
   }
@@ -227,11 +241,21 @@ function GamesInner() {
       setMsg("Choose two different teams and a valid start time.");
       return;
     }
-    await updateDoc(doc(db, "games", edit.id), {
-      awayTeamId: edit.awayTeamId,
-      homeTeamId: edit.homeTeamId,
-      startTime,
-      resultRevealAt: Timestamp.fromMillis(reveal.resultRevealAtMs),
+    const token = await auth.currentUser?.getIdToken();
+    if (!token) throw new Error("Not authenticated.");
+    await authedJson(token, "/api/admin/games", {
+      body: {
+        action: "edit",
+        gameId: edit.id,
+        game: {
+          seasonId: current.seasonId,
+          roundId: current.roundId,
+          awayTeamId: edit.awayTeamId,
+          homeTeamId: edit.homeTeamId,
+          startTimeMs: startTime.toMillis(),
+          resultRevealAtMs: reveal.resultRevealAtMs,
+        },
+      },
     });
     setEdit(null);
     setMsg("Game updated.");
@@ -244,7 +268,9 @@ function GamesInner() {
       return;
     }
     if (!window.confirm(`Delete ${teamName(game.awayTeamId)} @ ${teamName(game.homeTeamId)}?`)) return;
-    await deleteDoc(doc(db, "games", game.id));
+    const token = await auth.currentUser?.getIdToken();
+    if (!token) throw new Error("Not authenticated.");
+    await authedJson(token, "/api/admin/games", { body: { action: "delete", gameId: game.id } });
     setMsg("Game deleted.");
     await loadGames(roundId);
   }
@@ -343,25 +369,33 @@ function GamesInner() {
         const times = buildKickoffRevealFields(game.startTime);
         if (!times) throw new Error(`Invalid kickoff for ${game.sourceEventId}.`);
         const gameId = `espn-${game.sourceEventId}`;
-        await setDoc(doc(db, "games", gameId), {
-          leagueId: selectedRound.leagueId,
-          seasonId: selectedRound.seasonId,
-          roundId: selectedRound.id,
-          awayTeamId: game.awayTeamId,
-          homeTeamId: game.homeTeamId,
-          startTime: Timestamp.fromMillis(times.startMs),
-          awayScore: null,
-          homeScore: null,
-          status: "scheduled",
-          source: game.source,
-          sourceEventId: game.sourceEventId,
-          sourceYear: Number(contextYear),
-          sourceWeek: Number(contextWeek),
-          historicalFinal: game.historicalFinal === true,
-          historicalAwayScore: game.historicalAwayScore ?? null,
-          historicalHomeScore: game.historicalHomeScore ?? null,
-          resultRevealAt: Timestamp.fromMillis(times.resultRevealAtMs),
-        }, { merge: true });
+        const token = await auth.currentUser?.getIdToken();
+        if (!token) throw new Error("Not authenticated.");
+        await authedJson(token, "/api/admin/games", {
+          body: {
+            action: "create",
+            gameId,
+            game: {
+              leagueId: selectedRound.leagueId,
+              seasonId: selectedRound.seasonId,
+              roundId: selectedRound.id,
+              awayTeamId: game.awayTeamId,
+              homeTeamId: game.homeTeamId,
+              startTimeMs: times.startMs,
+              awayScore: null,
+              homeScore: null,
+              status: "scheduled",
+              source: game.source,
+              sourceEventId: game.sourceEventId,
+              sourceYear: Number(contextYear),
+              sourceWeek: Number(contextWeek),
+              historicalFinal: game.historicalFinal === true,
+              historicalAwayScore: game.historicalAwayScore ?? null,
+              historicalHomeScore: game.historicalHomeScore ?? null,
+              resultRevealAtMs: times.resultRevealAtMs,
+            },
+          },
+        });
       }
 
       if (selectedSeason.mode === "test" && preview.length) {
@@ -379,7 +413,11 @@ function GamesInner() {
           }
         }
         const openTimestamp = Timestamp.fromMillis(openAt);
-        await updateDoc(doc(db, "rounds", selectedRound.id), { testOpenAt: openTimestamp, published: false });
+        const token = await auth.currentUser?.getIdToken();
+        if (!token) throw new Error("Not authenticated.");
+        await authedJson(token, "/api/admin/rounds", {
+          body: { roundId: selectedRound.id, patch: { published: false, testOpenAtMs: openAt } },
+        });
         setRounds((rows) => rows.map((r) => r.id === selectedRound.id ? { ...r, testOpenAt: openTimestamp } : r));
       }
 

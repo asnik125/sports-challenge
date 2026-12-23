@@ -2,7 +2,8 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { RequireAuth } from "@/components/RequireAuth";
-import { db } from "@/lib/firebase";
+import { auth, db } from "@/lib/firebase";
+import { authedJson } from "@/lib/authedFetch";
 import { browserTimeZone, formatLocalKickoff } from "@/lib/time";
 import { listSeasons } from "@/lib/data";
 import { collection, doc, getDocs, Timestamp, updateDoc } from "firebase/firestore";
@@ -65,14 +66,18 @@ function TestClockInner() {
   async function apply() {
     if (!seasonId || !value) return;
     const timestamp = Timestamp.fromDate(new Date(value));
-    await updateDoc(doc(db, "seasons", seasonId), { testNow: timestamp });
+    const token = await auth.currentUser?.getIdToken();
+    if (!token) throw new Error("Not authenticated.");
+    await authedJson(token, "/api/admin/test-clock", { body: { seasonId, testNowMs: timestamp.toMillis() } });
     setSeasons(rows => rows.map(s => s.id === seasonId ? { ...s, testNow: timestamp } : s));
     setMessage(`Test Clock set to ${formatLocalKickoff(timestamp.toMillis())}.`);
   }
 
   async function setActualNow() {
     const timestamp = Timestamp.now();
-    await updateDoc(doc(db, "seasons", seasonId), { testNow: timestamp });
+    const token = await auth.currentUser?.getIdToken();
+    if (!token) throw new Error("Not authenticated.");
+    await authedJson(token, "/api/admin/test-clock", { body: { seasonId, testNowMs: timestamp.toMillis() } });
     setValue(toLocalInput(timestamp.toMillis()));
     setSeasons(rows => rows.map(s => s.id === seasonId ? { ...s, testNow: timestamp } : s));
     setMessage("Test Clock moved to the current real-world time.");

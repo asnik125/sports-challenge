@@ -241,6 +241,38 @@ describe("Weekly recap OpenAI client", () => {
     );
     assert.equal(called, false);
   });
+
+  it("QA emulator mock returns deterministic recap text without calling OpenAI", async () => {
+    const previousEmulator = process.env.NEXT_PUBLIC_USE_FIREBASE_EMULATOR;
+    const previousProject = process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID;
+    const previousKey = process.env.OPENAI_API_KEY;
+    process.env.NEXT_PUBLIC_USE_FIREBASE_EMULATOR = "true";
+    process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID = "demo-sports-challenge-qa";
+    delete process.env.OPENAI_API_KEY;
+    let called = false;
+    try {
+      const result = await generateWeeklyRecapText({
+        facts: sampleFacts,
+        tone: "balanced",
+        fetchImpl: (async () => {
+          called = true;
+          return { ok: true, status: 200, json: async () => ({}) } as Response;
+        }) as typeof fetch,
+      });
+      assert.equal(called, false);
+      assert.equal(result.model, "qa-mock");
+      assert.equal(result.requestCount, 0);
+      assert.match(result.text, /QA MOCK RECAP/);
+      assert.match(result.text, /Alice/);
+    } finally {
+      if (previousEmulator === undefined) delete process.env.NEXT_PUBLIC_USE_FIREBASE_EMULATOR;
+      else process.env.NEXT_PUBLIC_USE_FIREBASE_EMULATOR = previousEmulator;
+      if (previousProject === undefined) delete process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID;
+      else process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID = previousProject;
+      if (previousKey === undefined) delete process.env.OPENAI_API_KEY;
+      else process.env.OPENAI_API_KEY = previousKey;
+    }
+  });
 });
 
 describe("Weekly recap persist isolation", () => {

@@ -4,7 +4,8 @@ import { useEffect, useMemo, useState } from "react";
 import { collection, doc, getDocs, updateDoc } from "firebase/firestore";
 import { RequireAuth } from "@/components/RequireAuth";
 import { useAuth } from "@/components/AuthProvider";
-import { db } from "@/lib/firebase";
+import { auth, db } from "@/lib/firebase";
+import { authedJson } from "@/lib/authedFetch";
 
  type ProfileRow = {
   id: string;
@@ -85,7 +86,9 @@ function PlayersInner() {
     setBusyId(profile.id);
 
     try {
-      await updateDoc(doc(db, "profiles", profile.id), { role: nextRole });
+      const token = await auth.currentUser?.getIdToken();
+      if (!token) throw new Error("Not authenticated.");
+      await authedJson(token, "/api/admin/roster", { body: { uid: profile.id, patch: { role: nextRole } } });
       setProfiles(rows =>
         rows.map(row =>
           row.id === profile.id ? { ...row, role: nextRole } : row
@@ -118,7 +121,9 @@ function PlayersInner() {
     setBusyId(profile.id);
     setMessage("");
     try {
-      await updateDoc(doc(db, "profiles", profile.id), { hidden: nextHidden });
+      const token = await auth.currentUser?.getIdToken();
+      if (!token) throw new Error("Not authenticated.");
+      await authedJson(token, "/api/admin/roster", { body: { uid: profile.id, patch: { hidden: nextHidden } } });
       setProfiles(rows => rows.map(row =>
         row.id === profile.id ? { ...row, hidden: nextHidden } : row
       ));

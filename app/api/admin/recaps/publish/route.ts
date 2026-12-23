@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { adminDb } from "@/lib/firebaseAdmin";
 import { requireAdmin } from "@/lib/requireAdmin";
 import { publishRecapDraft, WEEKLY_RECAPS_COLLECTION } from "@/lib/weeklyRecapPersist";
+import { refreshStandingsCacheSession } from "@/lib/standingsWeeklyCacheStore";
 
 export const runtime = "nodejs";
 
@@ -21,11 +22,15 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "roundId is required." }, { status: 400 });
     }
 
-    const result = await publishRecapDraft(adminDb(), {
+    const db = adminDb();
+    const result = await publishRecapDraft(db, {
       roundId,
       draftText,
       publishedBy: admin.uid,
     });
+    const roundSnap = await db.collection("rounds").doc(roundId).get();
+    const seasonId = String(roundSnap.data()?.seasonId || "");
+    if (seasonId) await refreshStandingsCacheSession(db, seasonId);
 
     return NextResponse.json({
       ok: true,

@@ -1,6 +1,15 @@
 import { getApps, initializeApp } from "firebase/app";
-import { getAuth } from "firebase/auth";
-import { getFirestore } from "firebase/firestore";
+import { connectAuthEmulator, getAuth } from "firebase/auth";
+import { connectFirestoreEmulator, getFirestore } from "firebase/firestore";
+
+const useEmulator = process.env.NEXT_PUBLIC_USE_FIREBASE_EMULATOR === "true";
+const emulatorProjectId = process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID || "";
+
+if (useEmulator && !emulatorProjectId.startsWith("demo-")) {
+  throw new Error(
+    "Firebase emulator QA requires NEXT_PUBLIC_FIREBASE_PROJECT_ID to start with demo-."
+  );
+}
 
 const firebaseConfig = {
   apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY,
@@ -15,3 +24,14 @@ const app = getApps().length ? getApps()[0] : initializeApp(firebaseConfig);
 
 export const auth = getAuth(app);
 export const db = getFirestore(app);
+
+if (useEmulator) {
+  const globalState = globalThis as typeof globalThis & {
+    __sportsChallengeEmulatorsConnected?: boolean;
+  };
+  if (!globalState.__sportsChallengeEmulatorsConnected) {
+    connectAuthEmulator(auth, "http://127.0.0.1:9099", { disableWarnings: true });
+    connectFirestoreEmulator(db, "127.0.0.1", 8080);
+    globalState.__sportsChallengeEmulatorsConnected = true;
+  }
+}
