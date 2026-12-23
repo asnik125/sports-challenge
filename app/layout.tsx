@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { AuthProvider } from "@/components/AuthProvider";
 import { AdminModeProvider } from "@/components/AdminModeProvider";
 import { Nav } from "@/components/Nav";
+import { AppFooter } from "@/components/AppFooter";
 import { Analytics } from "@vercel/analytics/next";
 
 export const metadata: Metadata = {
@@ -18,6 +19,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           <AdminModeProvider>
             <Nav />
             <main className="shell">{children}</main>
+            <AppFooter />
           </AdminModeProvider>
         </AuthProvider>
         <Analytics />
