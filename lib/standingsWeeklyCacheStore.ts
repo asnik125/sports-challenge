@@ -9,6 +9,7 @@ import {
   type SeasonStandingsCacheMeta,
   type WeeklyStandingsCacheDoc,
 } from "./standingsWeeklyCache";
+import { isRoundInStandings } from "./standingsScope";
 import { seasonNowMs } from "./testClock";
 import {
   loadStandingsSessionSnapshot,
@@ -109,6 +110,43 @@ function cacheLooksPresent(
     Number(metaSnap.data()?.schemaVersion) === STANDINGS_CACHE_SCHEMA_VERSION &&
     Boolean(metaSnap.data()?.session)
   );
+}
+
+export function seasonCacheCoversRounds(
+  roundIds: string[],
+  weeks: Array<{ roundId?: string; id?: string }>
+) {
+  const have = new Set(
+    weeks.map(week => week.roundId || week.id).filter((id): id is string => Boolean(id))
+  );
+  return roundIds.every(roundId => have.has(roundId));
+}
+
+function weeksForCurrentRounds(
+  weeks: WeeklyStandingsCacheDoc[],
+  roundIds: string[]
+) {
+  const allowed = new Set(roundIds);
+  return weeks
+    .filter(week => allowed.has(week.roundId))
+    .sort((a, b) => a.weekNumber - b.weekNumber);
+}
+
+function cacheCoversAuthoritativeRounds(
+  rounds: StandingsRound[],
+  weeks: WeeklyStandingsCacheDoc[],
+  season: StandingsSeason
+) {
+  if (!seasonCacheCoversRounds(rounds.map(round => round.id), weeks)) return false;
+  const weeksById = Object.fromEntries(weeks.map(week => [week.roundId, week]));
+  return rounds.every(round => {
+    const week = weeksById[round.id];
+    return Boolean(week) && week.countable === isRoundInStandings(round, season);
+  });
+}
+
+function incompleteCacheError() {
+  return Object.assign(new Error("Standings cache is unavailable."), { status: 503 });
 }
 
 async function loadProfiles(db: Firestore, tally: CacheIoTally) {
@@ -263,8 +301,17 @@ async function clearPending(db: Firestore, seasonId: string, pendingId: string, 
   const metaSnap = await seasonRef(db, seasonId).get();
   addRead(tally, metaSnap.exists ? 1 : 0);
   const meta = normalizeMeta(seasonId, metaSnap.data(), "live");
+  const season = await loadSeason(db, seasonId, tally);
+  const rounds = await loadSeasonRounds(db, seasonId, tally);
+  const weeksSnap = await seasonRef(db, seasonId).collection("weeks").get();
+  addRead(tally, weeksSnap.size);
+  const complete = cacheCoversAuthoritativeRounds(
+    rounds,
+    weeksSnap.docs.map(doc => doc.data() as WeeklyStandingsCacheDoc),
+    season
+  );
   meta.pendingCount = remaining.size;
-  meta.stale = meta.staleRoundIds.length > 0 || remaining.size > 0;
+  meta.stale = !complete || meta.staleRoundIds.length > 0 || remaining.size > 0;
   if (!meta.stale) meta.invalidationReasons = [];
   await writeMeta(db, meta, tally);
 }
@@ -349,7 +396,12 @@ export async function recomputeWeeklyStandingsCache(
   meta.weekRevisions = { ...meta.weekRevisions, [roundId]: weekRevision };
   if (!meta.weekRoundIds.includes(roundId)) meta.weekRoundIds = [...meta.weekRoundIds, roundId];
   meta.staleRoundIds = meta.staleRoundIds.filter(id => id !== roundId);
-  meta.stale = meta.staleRoundIds.length > 0 || meta.pendingCount > 0;
+  const seasonRounds = await loadSeasonRounds(db, seasonId, tally);
+  const weeksSnap = await seasonRef(db, seasonId).collection("weeks").get();
+  addRead(tally, weeksSnap.size);
+  const cachedWeeks = weeksSnap.docs.map(doc => doc.data() as WeeklyStandingsCacheDoc);
+  const complete = cacheCoversAuthoritativeRounds(seasonRounds, cachedWeeks, season);
+  meta.stale = !complete || meta.staleRoundIds.length > 0 || meta.pendingCount > 0;
   if (!meta.stale) meta.invalidationReasons = [];
   await attachSession(db, meta, tally);
   await writeMeta(db, meta, tally);
@@ -444,9 +496,16 @@ async function waitForCacheOrLock(
   for (let attempt = 0; attempt < LOCK_WAIT_ATTEMPTS; attempt++) {
     const metaSnap = await seasonRef(db, seasonId).get();
     addRead(tally, metaSnap.exists ? 1 : 0);
-    const weeksSnap = await seasonRef(db, seasonId).collection("weeks").limit(1).get();
+    const weeksSnap = await seasonRef(db, seasonId).collection("weeks").get();
     addRead(tally, weeksSnap.size);
-    if (cacheLooksPresent(metaSnap, weeksSnap.empty)) return "ready";
+    if (cacheLooksPresent(metaSnap, weeksSnap.empty)) {
+      const rounds = await loadSeasonRounds(db, seasonId, tally);
+      const season = await loadSeason(db, seasonId, tally);
+      const weeks = weeksSnap.docs.map(doc => doc.data() as WeeklyStandingsCacheDoc);
+      if (cacheCoversAuthoritativeRounds(rounds, weeks, season) && metaSnap.data()?.stale !== true) {
+        return "ready";
+      }
+    }
     const acquired = await acquireLock(db, seasonId, owner, tally);
     if (acquired) return "rebuild";
     await sleep(LOCK_WAIT_MS);
@@ -515,38 +574,63 @@ export async function ensureSeasonStandingsCache(
   const pendingSnap = await seasonRef(db, seasonId).collection("pending").limit(1).get();
   addRead(tally, pendingSnap.size);
 
-  if (!cacheLooksPresent(metaSnap, weeksSnap.empty)) {
+  const season = await loadSeason(db, seasonId, tally);
+  const rounds = await loadSeasonRounds(db, seasonId, tally);
+  const roundIds = rounds.map(round => round.id);
+  const existingWeeks = weeksSnap.docs.map(doc => doc.data() as WeeklyStandingsCacheDoc);
+  const cacheComplete =
+    cacheLooksPresent(metaSnap, weeksSnap.empty) &&
+    cacheCoversAuthoritativeRounds(rounds, existingWeeks, season);
+
+  if (!cacheComplete) {
     const wait = await waitForCacheOrLock(db, seasonId, owner, tally);
     if (wait === "ready") {
       const readyMeta = await seasonRef(db, seasonId).get();
       addRead(tally, readyMeta.exists ? 1 : 0);
       const readyWeeks = await seasonRef(db, seasonId).collection("weeks").get();
       addRead(tally, readyWeeks.size);
-      return {
-        meta: normalizeMeta(seasonId, readyMeta.data(), "live"),
-        weeks: readyWeeks.docs
-          .map(doc => doc.data() as WeeklyStandingsCacheDoc)
-          .sort((a, b) => a.weekNumber - b.weekNumber),
-        tally,
-        recovered: false,
-      };
+      const readyRoundWeeks = readyWeeks.docs.map(doc => doc.data() as WeeklyStandingsCacheDoc);
+      if (
+        cacheLooksPresent(readyMeta, readyWeeks.empty) &&
+        cacheCoversAuthoritativeRounds(rounds, readyRoundWeeks, season)
+      ) {
+        return {
+          meta: normalizeMeta(seasonId, readyMeta.data(), "live"),
+          weeks: weeksForCurrentRounds(readyRoundWeeks, roundIds),
+          tally,
+          recovered: false,
+        };
+      }
     }
     try {
-      const rebuilt = await rebuildSeasonStandingsCache(db, seasonId);
-      mergeTally(tally, rebuilt.tally);
-      recovered = true;
-      return { meta: rebuilt.meta, weeks: rebuilt.weeks, tally, recovered };
+      if (!cacheLooksPresent(metaSnap, weeksSnap.empty)) {
+        const rebuilt = await rebuildSeasonStandingsCache(db, seasonId);
+        mergeTally(tally, rebuilt.tally);
+        recovered = true;
+        if (!cacheCoversAuthoritativeRounds(rounds, rebuilt.weeks, season)) {
+          throw incompleteCacheError();
+        }
+        return {
+          meta: rebuilt.meta,
+          weeks: weeksForCurrentRounds(rebuilt.weeks, roundIds),
+          tally,
+          recovered,
+        };
+      }
     } finally {
-      await releaseLock(db, seasonId, owner, tally);
+      if (!cacheLooksPresent(metaSnap, weeksSnap.empty)) {
+        await releaseLock(db, seasonId, owner, tally);
+      }
     }
   }
 
-  const season = await loadSeason(db, seasonId, tally);
   const profiles = await loadProfiles(db, tally);
   const profileIds = profiles.map(profile => profile.id);
   let meta = normalizeMeta(seasonId, metaSnap.data(), season.mode === "test" ? "test" : "live");
-  const weeks = weeksSnap.docs.map(doc => doc.data() as WeeklyStandingsCacheDoc);
+  const weeks = existingWeeks;
   const cheapHit =
+    cacheComplete &&
+    meta.stale !== true &&
     pendingSnap.empty &&
     meta.pendingCount === 0 &&
     meta.staleRoundIds.length === 0 &&
@@ -558,18 +642,18 @@ export async function ensureSeasonStandingsCache(
       recapsSnap.docs.map(doc => ({ id: doc.id, ...(doc.data() || {}) }))
     );
     if (meta.recapFingerprint === fingerprint) {
-      return { meta, weeks: weeks.sort((a, b) => a.weekNumber - b.weekNumber), tally, recovered: false };
+      return { meta, weeks: weeksForCurrentRounds(weeks, roundIds), tally, recovered: false };
     }
     recovered = true;
     await attachSession(db, meta, tally);
     await writeMeta(db, meta, tally);
-    return { meta, weeks: weeks.sort((a, b) => a.weekNumber - b.weekNumber), tally, recovered };
+    return { meta, weeks: weeksForCurrentRounds(weeks, roundIds), tally, recovered };
   }
 
   recovered = true;
+  await releaseLock(db, seasonId, owner, tally);
   await processPending(db, seasonId, tally);
 
-  const rounds = await loadSeasonRounds(db, seasonId, tally);
   const gamesSnap = await db.collection("games").where("seasonId", "==", seasonId).get();
   addRead(tally, gamesSnap.size);
   const games = gamesSnap.docs.map(doc => ({ id: doc.id, ...doc.data() })) as StandingsGame[];
@@ -612,14 +696,15 @@ export async function ensureSeasonStandingsCache(
         addRead(tally, readyMeta.exists ? 1 : 0);
         const readyWeeks = await seasonRef(db, seasonId).collection("weeks").get();
         addRead(tally, readyWeeks.size);
-        return {
-          meta: normalizeMeta(seasonId, readyMeta.data(), "live"),
-          weeks: readyWeeks.docs
-            .map(doc => doc.data() as WeeklyStandingsCacheDoc)
-            .sort((a, b) => a.weekNumber - b.weekNumber),
-          tally,
-          recovered: false,
-        };
+        const readyRoundWeeks = readyWeeks.docs.map(doc => doc.data() as WeeklyStandingsCacheDoc);
+        if (cacheCoversAuthoritativeRounds(rounds, readyRoundWeeks, season)) {
+          return {
+            meta: normalizeMeta(seasonId, readyMeta.data(), "live"),
+            weeks: weeksForCurrentRounds(readyRoundWeeks, roundIds),
+            tally,
+            recovered: false,
+          };
+        }
       }
     }
     try {
@@ -634,7 +719,10 @@ export async function ensureSeasonStandingsCache(
     }
   }
 
-  const recoveredWeeks = Object.values(weeksById).sort((a, b) => a.weekNumber - b.weekNumber);
+  const recoveredWeeks = weeksForCurrentRounds(Object.values(weeksById), roundIds);
+  if (!cacheCoversAuthoritativeRounds(rounds, recoveredWeeks, season)) {
+    throw incompleteCacheError();
+  }
   return { meta, weeks: recoveredWeeks, tally, recovered };
 }
 

@@ -43,7 +43,7 @@ npm run test:backup
 
 env -u OPENAI_API_KEY npm run build
 
-bash scripts/qa/with-emulator.sh "npx tsx tests/qaRegression.verify.ts && npx tsx tests/firestorePrivacyRules.verify.ts && npx tsx tests/weeklyRecapRules.verify.ts && npx tsx tests/standingsWeeklyCache.verify.ts && npx tsx tests/standingsCachePhase3.verify.ts && npx tsx scripts/qa/seedSynthetic.ts"
+bash scripts/qa/with-emulator.sh "npx tsx tests/qaRegression.verify.ts && npx tsx tests/firestorePrivacyRules.verify.ts && npx tsx tests/weeklyRecapRules.verify.ts && npx tsx tests/standingsWeeklyCache.verify.ts && npx tsx tests/standingsCachePhase3.verify.ts && npx tsx tests/standingsCacheCompleteness.verify.ts && npx tsx scripts/qa/seedSynthetic.ts"
 
 npx firebase emulators:start --only auth,firestore --project demo-sports-challenge-qa >/tmp/sc-qa-suite-emulator.log 2>&1 &
 EMU_PID=$!

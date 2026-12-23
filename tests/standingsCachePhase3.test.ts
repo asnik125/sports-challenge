@@ -5,6 +5,7 @@ import {
   deriveSeasonStandingsFromCache,
   weekCacheHitIsCurrent,
 } from "../lib/standingsWeeklyCache";
+import { seasonCacheCoversRounds } from "../lib/standingsWeeklyCacheStore";
 import { recapFactsSourceKey } from "../lib/weeklyRecapFactsCache";
 import { publishedRecapFingerprint } from "../lib/standingsCacheSession";
 import { assertPickWriteAllowed } from "../lib/pickWriteGuard";
@@ -106,6 +107,17 @@ describe("phase 3 cache revision and privacy guards", () => {
     ]);
     assert.notEqual(before, after);
     assert.equal(before, draftOnly);
+  });
+
+  it("does not treat a one-week cache as covering the season rounds", () => {
+    assert.equal(
+      seasonCacheCoversRounds(["w1", "w2"], [{ roundId: "w2" }]),
+      false
+    );
+    assert.equal(
+      seasonCacheCoversRounds(["w1", "w2"], [{ roundId: "w1" }, { roundId: "w2" }]),
+      true
+    );
   });
 
   it("changes recap source key when a week revision changes", () => {
